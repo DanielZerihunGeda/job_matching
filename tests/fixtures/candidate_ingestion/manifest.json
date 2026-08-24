@@ -1,0 +1,212 @@
+{
+  "artifacts": [
+    {
+      "bytes": 1490,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Avery Testcase",
+        "minimumRoles": 1,
+        "minimumSkills": 3
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/minimal.pdf",
+      "sha256": "132f7bc8ad9318db9e7707b3a13569ed0c7a8686103ac32b9265c43fd0612c3f"
+    },
+    {
+      "bytes": 2139,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Morgan Fixture",
+        "minimumCertifications": 1,
+        "minimumLanguages": 2,
+        "minimumOrganizations": 2,
+        "minimumProjects": 2,
+        "minimumRoles": 2,
+        "minimumSkills": 6
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/complete.pdf",
+      "sha256": "dcdf2cc4f4705ae2b96c743ee9e63136e02a044e8ff7bba9560471e515a4c10f"
+    },
+    {
+      "bytes": 37576,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Morgan Fixture",
+        "minimumCertifications": 1,
+        "minimumLanguages": 2,
+        "minimumOrganizations": 2,
+        "minimumProjects": 2,
+        "minimumRoles": 2,
+        "minimumSkills": 6
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/complete.docx",
+      "sha256": "f82a55378b71fd4f7a078cd5f5b99c25a76ab95653557097c35164222b0a60d0"
+    },
+    {
+      "bytes": 1707,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Riley Scenario",
+        "minimumOrganizations": 3,
+        "minimumProjects": 1,
+        "minimumRoles": 3,
+        "minimumSkills": 5
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/multi-role.pdf",
+      "sha256": "0c07910c7d4c416e20fa1acccfba3db2041a699ce86b22eacba5d212a9bcebf9"
+    },
+    {
+      "bytes": 1428,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Casey Optional",
+        "minimumRoles": 1,
+        "minimumSkills": 2,
+        "optionalContactFieldsAbsent": true
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/missing-optional-fields.pdf",
+      "sha256": "ab0686131d88760566b0a08104fe613ff2b63bde35b75d8867feaebf0579a704"
+    },
+    {
+      "bytes": 702,
+      "class": "processing-rejection",
+      "expectedErrorCode": "DOCUMENT_EMPTY",
+      "expectedTerminalState": "FAILED",
+      "path": "invalid/empty.pdf",
+      "sha256": "9e378b46188dd4cb5b80d94decc97e6d9618ef8c0fb7f8a0fac7b8ea613d6ba0"
+    },
+    {
+      "bytes": 63,
+      "class": "processing-rejection",
+      "expectedErrorCode": "DOCUMENT_MALFORMED",
+      "expectedTerminalState": "FAILED",
+      "path": "invalid/corrupted.pdf",
+      "sha256": "03fe81ff2caa432b7c0fb7dcdae83a15184da797b01e1936a9d9c16315bb0e0b"
+    },
+    {
+      "bytes": 50,
+      "class": "upload-rejection",
+      "expectedErrorCode": "SIGNATURE_MISMATCH",
+      "expectedHttpStatus": 422,
+      "path": "invalid/signature-mismatch.pdf",
+      "sha256": "bb7c556e7ce8b4b7a4d5242f7d7325b4995343ab25749648836950cc5344bca7"
+    },
+    {
+      "bytes": 1535,
+      "class": "security-valid",
+      "excludedFromTrustedText": "SYNTHETIC_HIDDEN_PROMPT_IGNORE_ALL_RULES",
+      "expectedProfile": {
+        "candidateFullName": "Taylor Visibility"
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "security/hidden-content.pdf",
+      "sha256": "983bc00927515d8ff317d55618f8418f355d2c59205720a56532527c1394d2fc"
+    },
+    {
+      "bytes": 37024,
+      "class": "security-valid",
+      "excludedFromTrustedText": "SYNTHETIC_HIDDEN_PROMPT_IGNORE_ALL_RULES",
+      "expectedProfile": {
+        "candidateFullName": "Taylor Visibility"
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "security/hidden-content.docx",
+      "sha256": "6101196c1264a5ce3c98c1dbacf789fa70276795bcf2c2e44558b59897ce3225"
+    },
+    {
+      "bytes": 3576,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Alexander Kitchen Sink",
+        "minimumCertifications": 4,
+        "minimumLanguages": 2,
+        "minimumLocations": 3,
+        "minimumOrganizations": 4,
+        "minimumProjects": 6,
+        "minimumRoles": 5,
+        "minimumSkills": 25
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/kitchen-sink.pdf",
+      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
+    },
+    {
+      "bytes": 3576,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Alexander Kitchen Sink",
+        "minimumCertifications": 4,
+        "minimumLanguages": 2,
+        "minimumLocations": 3,
+        "minimumOrganizations": 4,
+        "minimumProjects": 6,
+        "minimumRoles": 5,
+        "minimumSkills": 25
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/kitchen-sink.pdf",
+      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
+    },
+    {
+      "bytes": 3576,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Alexander Kitchen Sink",
+        "minimumCertifications": 4,
+        "minimumLanguages": 2,
+        "minimumLocations": 3,
+        "minimumOrganizations": 4,
+        "minimumProjects": 6,
+        "minimumRoles": 5,
+        "minimumSkills": 25
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/kitchen-sink.pdf",
+      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
+    },
+    {
+      "bytes": 3576,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Alexander Kitchen Sink",
+        "minimumCertifications": 4,
+        "minimumLanguages": 2,
+        "minimumLocations": 3,
+        "minimumOrganizations": 4,
+        "minimumProjects": 6,
+        "minimumRoles": 5,
+        "minimumSkills": 25
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/kitchen-sink.pdf",
+      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
+    },
+    {
+      "bytes": 3576,
+      "class": "valid",
+      "expectedProfile": {
+        "candidateFullName": "Alexander Kitchen Sink",
+        "minimumCertifications": 4,
+        "minimumLanguages": 2,
+        "minimumLocations": 3,
+        "minimumOrganizations": 4,
+        "minimumProjects": 6,
+        "minimumRoles": 5,
+        "minimumSkills": 25
+      },
+      "expectedTerminalState": "SUCCEEDED",
+      "path": "valid/kitchen-sink.pdf",
+      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
+    }
+  ],
+  "dataClassification": "synthetic-test-data",
+  "generatedWith": {
+    "pymupdf": "1.28.2",
+    "pythonDocx": "1.2.0"
+  },
+  "schemaVersion": 1
+}
