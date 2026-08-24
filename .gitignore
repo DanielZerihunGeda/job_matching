@@ -23,4 +23,8 @@ dist/
 build/
 coverage/
 htmlcov/
+node_modules/
+bruno/reports/
+bruno/fixtures/oversized.pdf
+bruno/fixtures/unsupported.exe
 *.ipynb
