@@ -1,0 +1,37 @@
+info:
+  name: Readiness
+  type: http
+  seq: 2
+  tags:
+    - smoke
+    - e2e
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/health/ready"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: Authorization
+      value: "Bearer {{serviceCredential}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("all development dependencies are ready", function () {
+          expect(res.status).to.equal(200);
+          expect(res.getHeader("content-type")).to.include("application/json");
+          expect(res.body.status).to.equal("ready");
+          expect(res.body.service).to.equal("job-matching");
+          for (const name of ["postgresql", "clamav", "llm", "embedding", "neo4j", "graph_schema", "workers"]) {
+            expect(res.body.dependencies).to.have.property(name);
+            expect(["ready", "configured"]).to.include(res.body.dependencies[name]);
+          }
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 10000
+  followRedirects: false
+  maxRedirects: 0

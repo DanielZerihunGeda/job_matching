@@ -1,0 +1,11 @@
+info: { name: Return safe not-found status, type: http, seq: 7, tags: [negative, regression] }
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/candidate-ingestions/00000000-0000-4000-8000-000000000000"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+runtime:
+  scripts:
+    - { type: tests, code: 'test("returns a non-disclosing not-found envelope", function () { expect(res.status).to.equal(404); expect(res.body.error.code).to.equal("NOT_FOUND"); expect(res.body.error.retryable).to.equal(false); expect(JSON.stringify(res.body).toLowerCase()).not.to.include("postgres"); });' }
+settings: { encodeUrl: true, timeout: 5000, followRedirects: false, maxRedirects: 0 }

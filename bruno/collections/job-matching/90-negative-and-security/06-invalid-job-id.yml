@@ -1,0 +1,11 @@
+info: { name: Reject invalid job ID, type: http, seq: 6, tags: [negative, regression] }
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/candidate-ingestions/not-a-uuid"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+runtime:
+  scripts:
+    - { type: tests, code: 'test("maps path validation to the stable error envelope", function () { expect(res.status).to.equal(422); expect(res.body.error.code).to.equal("MALFORMED_METADATA"); });' }
+settings: { encodeUrl: true, timeout: 5000, followRedirects: false, maxRedirects: 0 }

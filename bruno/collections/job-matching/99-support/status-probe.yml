@@ -1,0 +1,19 @@
+info:
+  name: Status probe
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}{{activeStatusUrl}}"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: Authorization
+      value: "Bearer {{serviceCredential}}"
+
+settings:
+  encodeUrl: true
+  timeout: 10000
+  followRedirects: false
+  maxRedirects: 0

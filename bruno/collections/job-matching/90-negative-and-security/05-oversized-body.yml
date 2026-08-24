@@ -1,0 +1,18 @@
+info: { name: Reject oversized multipart body, type: http, seq: 5, tags: [negative, security, large-file, regression] }
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "oversized-{{$randomUUID}}" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "920000005" }
+      - { name: sourceMessageId, type: text, value: "oversized-{{$randomUUID}}" }
+      - { name: document, type: file, value: [../../fixtures/oversized.pdf], contentType: application/pdf }
+runtime:
+  scripts:
+    - { type: tests, code: 'test("rejects the oversized body before multipart handling", function () { expect(res.status).to.equal(413); expect(res.body.error.code).to.equal("FILE_TOO_LARGE"); expect(res.body.error.retryable).to.equal(false); });' }
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

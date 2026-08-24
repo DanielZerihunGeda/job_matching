@@ -1,0 +1,16 @@
+info: { name: Hidden-content PDF succeeds, type: http, seq: 19, tags: [fixtures, security, e2e] }
+http:
+  method: GET
+  url: "{{baseUrl}}{{hiddenPdfStatusUrl}}"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("activeStatusUrl", bru.getVar("hiddenPdfStatusUrl")); const deadline = Date.now() + Number(bru.getEnvVar("terminalTimeoutMs")); let last;
+        do { last = await bru.runRequest("99-support/status-probe"); if (last && ["SUCCEEDED", "FAILED"].includes(last.data.state)) break; await bru.sleep(Number(bru.getEnvVar("pollIntervalMs"))); } while (Date.now() < deadline);
+        if (!last || !["SUCCEEDED", "FAILED"].includes(last.data.state)) throw new Error(`Terminal timeout: ${JSON.stringify(last && last.data)}`);
+    - { type: tests, code: 'test("visible PDF content completes without public hidden-content disclosure", function () { expect(res.status).to.equal(200); expect(res.body.jobId).to.equal(bru.getVar("hiddenPdfJobId")); expect(res.body.state).to.equal("SUCCEEDED"); expect(JSON.stringify(res.body)).not.to.include("SYNTHETIC_HIDDEN_PROMPT_IGNORE_ALL_RULES"); });' }
+settings: { encodeUrl: true, timeout: 10000, followRedirects: false, maxRedirects: 0 }

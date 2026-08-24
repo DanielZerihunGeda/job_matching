@@ -1,0 +1,39 @@
+info:
+  name: Candidate match rejects unsafe bounds
+  type: http
+  seq: 3
+  tags:
+    - negative
+    - regression
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-matches"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: Content-Type
+      value: application/json
+    - name: Authorization
+      value: "Bearer {{serviceCredential}}"
+  body:
+    type: json
+    data: |-
+      {"jobDescription":"Need JavaScript","scoreThreshold":1.1,"resultLimit":101}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("rejects out-of-range matching controls with a stable public code", function () {
+          expect(res.status).to.equal(422);
+          expect(res.body.error.code).to.equal("MALFORMED_METADATA");
+          expect(JSON.stringify(res.body).toLowerCase()).not.to.include("jobdescription");
+          expect(JSON.stringify(res.body).toLowerCase()).not.to.include("traceback");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 5000
+  followRedirects: false
+  maxRedirects: 0

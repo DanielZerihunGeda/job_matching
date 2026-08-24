@@ -1,0 +1,19 @@
+info: { name: Reject declared-size mismatch, type: http, seq: 4, tags: [negative, security, regression] }
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "size-{{$randomUUID}}" }
+    - { name: X-Document-Size, value: "1491" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "920000004" }
+      - { name: sourceMessageId, type: text, value: "size-{{$randomUUID}}" }
+      - { name: document, type: file, value: [../../../tests/fixtures/candidate_ingestion/valid/minimal.pdf], contentType: application/pdf }
+runtime:
+  scripts:
+    - { type: tests, code: 'test("rejects a false declared size", function () { expect(res.status).to.equal(422); expect(res.body.error.code).to.equal("FILE_TOO_LARGE"); expect(JSON.stringify(res.body).toLowerCase()).not.to.include("declared size mismatch"); });' }
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

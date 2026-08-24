@@ -1,0 +1,30 @@
+info:
+  name: Liveness
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/health/live"
+  headers:
+    - name: Accept
+      value: application/json
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns the live service contract", function () {
+          expect(res.status).to.equal(200);
+          expect(res.getHeader("content-type")).to.include("application/json");
+          expect(res.body.status).to.equal("alive");
+          expect(res.body.service).to.equal("job-matching");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 5000
+  followRedirects: false
+  maxRedirects: 0

@@ -1,0 +1,26 @@
+groups:
+  - name: candidate-ingestion
+    rules:
+      - alert: CandidateIngestionQueueStalled
+        expr: candidate_ingestion_oldest_ready_job_seconds > 300
+        for: 10m
+      - alert: CandidateIngestionRetrySpike
+        expr: rate(candidate_ingestion_worker_attempts_total{outcome="retry"}[10m]) > 0.2
+        for: 10m
+      - alert: CandidateIngestionTerminalFailures
+        expr: increase(candidate_ingestion_worker_attempts_total{outcome="failed"}[15m]) > 0
+      - alert: CandidateIngestionExpiredLeases
+        expr: candidate_ingestion_expired_leases > 0
+        for: 5m
+      - alert: CandidateIngestionOutboxLag
+        expr: candidate_ingestion_outbox_lag_seconds > 300
+        for: 10m
+      - alert: CandidateIngestionDependencyUnavailable
+        expr: increase(candidate_ingestion_dependency_errors_total[5m]) > 2
+      - alert: CandidateIngestionRejectionAnomaly
+        expr: sum(rate(candidate_ingestion_uploads_total{outcome="rejected"}[15m])) > 1
+        for: 15m
+      - alert: CandidateIngestionMalwareDetected
+        expr: increase(candidate_ingestion_security_malware_total[5m]) > 0
+        labels:
+          telemetry_class: security_audit

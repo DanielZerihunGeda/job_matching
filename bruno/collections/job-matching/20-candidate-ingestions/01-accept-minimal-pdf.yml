@@ -1,0 +1,64 @@
+info:
+  name: Accept minimal PDF
+  type: http
+  seq: 1
+  tags:
+    - e2e
+    - regression
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: Authorization
+      value: "Bearer {{serviceCredential}}"
+    - name: Idempotency-Key
+      value: "{{minimalIdempotencyKey}}"
+    - name: X-Document-Size
+      value: "1490"
+  body:
+    type: multipart-form
+    data:
+      - name: telegramId
+        type: text
+        value: "910000001"
+      - name: sourceMessageId
+        type: text
+        value: "{{minimalSourceMessageId}}"
+      - name: document
+        type: file
+        value:
+          - ../../../tests/fixtures/candidate_ingestion/valid/minimal.pdf
+        contentType: application/pdf
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const runId = bru.interpolate("{{$randomUUID}}");
+        bru.setVar("minimalSourceMessageId", `bruno-minimal-${runId}`);
+        bru.setVar("minimalIdempotencyKey", `bruno-minimal-${runId}`);
+    - type: after-response
+      code: |-
+        if (res.status === 202) {
+          bru.setVar("minimalJobId", res.body.jobId);
+          bru.setVar("minimalStatusUrl", res.body.statusUrl);
+          bru.setVar("activeStatusUrl", res.body.statusUrl);
+        }
+    - type: tests
+      code: |-
+        test("durably accepts a clean multipart PDF", function () {
+          expect(res.status).to.equal(202);
+          expect(res.getHeader("content-type")).to.include("application/json");
+          expect(res.body.status).to.equal("QUEUED");
+          expect(res.body.jobId).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+          expect(res.body.statusUrl).to.equal(`/api/v1/candidate-ingestions/${res.body.jobId}`);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: false
+  maxRedirects: 0

@@ -1,0 +1,50 @@
+info:
+  name: Replay minimal PDF idempotently
+  type: http
+  seq: 2
+  tags:
+    - e2e
+    - regression
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: Authorization
+      value: "Bearer {{serviceCredential}}"
+    - name: Idempotency-Key
+      value: "{{minimalIdempotencyKey}}"
+    - name: X-Document-Size
+      value: "1490"
+  body:
+    type: multipart-form
+    data:
+      - name: telegramId
+        type: text
+        value: "910000001"
+      - name: sourceMessageId
+        type: text
+        value: "{{minimalSourceMessageId}}"
+      - name: document
+        type: file
+        value:
+          - ../../../tests/fixtures/candidate_ingestion/valid/minimal.pdf
+        contentType: application/pdf
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns the original job for an idempotent replay", function () {
+          expect(res.status).to.equal(202);
+          expect(res.body.jobId).to.equal(bru.getVar("minimalJobId"));
+          expect(res.body.statusUrl).to.equal(bru.getVar("minimalStatusUrl"));
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 30000
+  followRedirects: false
+  maxRedirects: 0

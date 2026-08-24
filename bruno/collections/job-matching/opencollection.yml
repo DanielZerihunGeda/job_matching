@@ -1,0 +1,12 @@
+opencollection: 1.0.0
+info:
+  name: Job Matching API
+  version: 1.0.0
+bundled: false
+extensions:
+  bruno: {}
+docs:
+  type: text/markdown
+  content: |-
+    Black-box API tests for the Docker Compose development stack. The suite
+    exercises FastAPI over TCP with PostgreSQL, Neo4j, ClamAV, and workers.

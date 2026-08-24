@@ -1,0 +1,11 @@
+{
+  "name": "job-matching-api-tests",
+  "private": true,
+  "scripts": {
+    "pretest:api": "node bruno/scripts/generate-fixtures.mjs",
+    "test:api": "node --env-file=.env bruno/scripts/run-api-tests.mjs"
+  },
+  "devDependencies": {
+    "@usebruno/cli": "4.0.0"
+  }
+}
