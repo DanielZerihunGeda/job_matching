@@ -1,0 +1,32 @@
+{
+  "upload": {
+    "size_within_limit_and_R1": ["tests/test_upload_api.py", "tests/test_upload_security.py"],
+    "safe_filename_extension_and_R2": ["tests/test_upload_api.py"],
+    "mime_and_R3": ["tests/test_upload_api.py"],
+    "signature_and_R4": ["tests/test_upload_api.py"],
+    "clamav_and_R5": ["tests/test_upload_security.py"],
+    "durable_acceptance_and_duplicate_delivery": ["tests/test_upload_api.py", "tests/integration/test_postgres_ingestion.py"]
+  },
+  "parsing": {
+    "pdf_area_discard_X1": ["tests/test_extraction.py"],
+    "pdf_visibility_discard_X2": ["tests/test_extraction.py"],
+    "docx_visible_text": ["tests/test_extraction.py"],
+    "empty_or_untrusted_rejection": ["tests/test_extraction.py"],
+    "structured_validation_retry_X3": ["tests/test_parsing_service.py"],
+    "relational_snapshot_and_atomic_outbox": ["tests/integration/test_postgres_ingestion.py"]
+  },
+  "projection": {
+    "candidate_exact": ["tests/test_normalization_projection.py"],
+    "role_project_exact": ["tests/test_normalization_projection.py"],
+    "skill_organization_certification_fuzzy": ["tests/test_normalization_projection.py"],
+    "language_exact_or_fuzzy": ["tests/test_normalization_projection.py"],
+    "location_exact_or_incomplete_fuzzy": ["tests/test_normalization_projection.py"],
+    "all_relationships_atomic_additive_replay": ["tests/test_normalization_projection.py", "tests/integration/test_neo4j_projection.py"]
+  },
+  "operations": {
+    "leases_retries_restart_and_stale_completion": ["tests/test_workers.py", "tests/integration/test_postgres_ingestion.py"],
+    "safe_status_health_metrics_events": ["tests/test_observability.py", "tests/test_upload_api.py"],
+    "pii_redaction": ["tests/test_observability.py"],
+    "no_bot_or_document_chunk_vector_dependencies": ["tests/test_architecture_boundaries.py", "tests/test_normalization_projection.py"]
+  }
+}

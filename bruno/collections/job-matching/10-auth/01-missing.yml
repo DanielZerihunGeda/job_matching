@@ -1,0 +1,31 @@
+info:
+  name: Missing credential
+  type: http
+  seq: 1
+  tags:
+    - auth
+    - negative
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/health/ready"
+  headers:
+    - name: Accept
+      value: application/json
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("rejects a missing service credential safely", function () {
+          expect(res.status).to.equal(401);
+          expect(res.body.error.code).to.equal("AUTHENTICATION_REQUIRED");
+          expect(res.body.error.retryable).to.equal(false);
+          expect(JSON.stringify(res.body).toLowerCase()).not.to.include("traceback");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 5000
+  followRedirects: false
+  maxRedirects: 0

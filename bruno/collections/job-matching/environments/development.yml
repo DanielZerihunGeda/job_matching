@@ -1,0 +1,10 @@
+name: development
+variables:
+  - name: baseUrl
+    value: http://127.0.0.1:{{process.env.API_PORT}}
+  - name: serviceCredential
+    value: "{{process.env.APP_SERVICE_CREDENTIAL}}"
+  - name: terminalTimeoutMs
+    value: "120000"
+  - name: pollIntervalMs
+    value: "1000"

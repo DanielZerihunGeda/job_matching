@@ -1,0 +1,65 @@
+info:
+  name: Match candidates from a job description
+  type: http
+  seq: 1
+  tags:
+    - e2e
+    - regression
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-matches"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: Content-Type
+      value: application/json
+    - name: Authorization
+      value: "Bearer {{serviceCredential}}"
+  body:
+    type: json
+    data: |-
+      {
+        "jobDescription": "We are hiring a software engineer. JavaScript and Kubernetes experience are preferred. Professional English is required. Experience building reliable distributed services is preferred.",
+        "scoreThreshold": 0,
+        "resultLimit": 10
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns a bounded deterministic candidate-match contract", function () {
+          expect(res.status).to.equal(200);
+          expect(res.getHeader("content-type")).to.include("application/json");
+          expect(res.body.intentSchemaVersion).to.equal("candidate-search-intent-v1");
+          expect(res.body.searchPlanVersion).to.equal("candidate-search-plan-v1");
+          expect(res.body.aliasCatalogVersion).to.equal("neo4j-domain-aliases-v1");
+          expect(res.body.normalizerVersion).to.equal("candidate-normalizer-v1");
+          expect(res.body.planComplete).to.be.a("boolean");
+          expect(res.body.provisional).to.equal(!res.body.planComplete);
+          expect(res.body.unresolvedMandatoryRequirements).to.be.an("array");
+          expect(res.body.matches).to.be.an("array");
+          expect(res.body.matches.length).to.be.at.most(10);
+          for (let index = 0; index < res.body.matches.length; index += 1) {
+            const match = res.body.matches[index];
+            expect(match.candidateId).to.be.a("string");
+            expect(match.finalScore).to.be.within(0, 1);
+            expect(match.evidenceCoverage).to.be.within(0, 1);
+            expect(match.structuredSignals).to.be.an("array");
+            expect(match.semanticSignals).to.be.an("array");
+            if (index > 0) {
+              expect(res.body.matches[index - 1].finalScore).to.be.at.least(match.finalScore);
+            }
+          }
+          const serialized = JSON.stringify(res.body).toLowerCase();
+          for (const forbidden of ["email", "phone", "embedding", "cypher", "full resume", "traceback"]) {
+            expect(serialized).not.to.include(forbidden);
+          }
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 120000
+  followRedirects: false
+  maxRedirects: 0

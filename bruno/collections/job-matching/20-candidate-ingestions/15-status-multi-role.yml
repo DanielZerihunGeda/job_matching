@@ -1,0 +1,16 @@
+info: { name: Multi-role PDF succeeds, type: http, seq: 15, tags: [fixtures, e2e] }
+http:
+  method: GET
+  url: "{{baseUrl}}{{multiRoleStatusUrl}}"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("activeStatusUrl", bru.getVar("multiRoleStatusUrl")); const deadline = Date.now() + Number(bru.getEnvVar("terminalTimeoutMs")); let last;
+        do { last = await bru.runRequest("99-support/status-probe"); if (last && ["SUCCEEDED", "FAILED"].includes(last.data.state)) break; await bru.sleep(Number(bru.getEnvVar("pollIntervalMs"))); } while (Date.now() < deadline);
+        if (!last || !["SUCCEEDED", "FAILED"].includes(last.data.state)) throw new Error(`Terminal timeout: ${JSON.stringify(last && last.data)}`);
+    - { type: tests, code: 'test("multi-role.pdf reaches success", function () { expect(res.status).to.equal(200); expect(res.body.jobId).to.equal(bru.getVar("multiRoleJobId")); expect(res.body.state).to.equal("SUCCEEDED"); });' }
+settings: { encodeUrl: true, timeout: 10000, followRedirects: false, maxRedirects: 0 }

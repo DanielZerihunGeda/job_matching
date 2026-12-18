@@ -1,0 +1,49 @@
+info:
+  name: Minimal PDF reaches terminal state
+  type: http
+  seq: 3
+  tags:
+    - e2e
+    - regression
+
+http:
+  method: GET
+  url: "{{baseUrl}}{{minimalStatusUrl}}"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: Authorization
+      value: "Bearer {{serviceCredential}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("activeStatusUrl", bru.getVar("minimalStatusUrl"));
+        const deadline = Date.now() + Number(bru.getEnvVar("terminalTimeoutMs"));
+        let last;
+        do {
+          last = await bru.runRequest("99-support/status-probe");
+          if (last && ["SUCCEEDED", "FAILED"].includes(last.data.state)) break;
+          await bru.sleep(Number(bru.getEnvVar("pollIntervalMs")));
+        } while (Date.now() < deadline);
+        if (!last || !["SUCCEEDED", "FAILED"].includes(last.data.state)) {
+          throw new Error(`Ingestion did not reach a terminal state; last response: ${JSON.stringify(last && last.data)}`);
+        }
+    - type: tests
+      code: |-
+        test("the accepted PDF is publicly observable as succeeded", function () {
+          expect(res.status).to.equal(200);
+          expect(res.body.jobId).to.equal(bru.getVar("minimalJobId"));
+          expect(res.body.state).to.equal("SUCCEEDED");
+          expect(res.body.stage).to.equal("COMPLETE");
+          expect(res.body.completedAt).to.be.a("string");
+          expect(res.body.errorCode).to.equal(null);
+          expect(JSON.stringify(res.body).toLowerCase()).not.to.include("telegram");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 10000
+  followRedirects: false
+  maxRedirects: 0

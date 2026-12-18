@@ -1,0 +1,16 @@
+info: { name: Empty PDF fails safely, type: http, seq: 31, tags: [fixtures, processing-rejection, negative, e2e] }
+http:
+  method: GET
+  url: "{{baseUrl}}{{emptyStatusUrl}}"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("activeStatusUrl", bru.getVar("emptyStatusUrl")); const deadline = Date.now() + Number(bru.getEnvVar("terminalTimeoutMs")); let last;
+        do { last = await bru.runRequest("99-support/status-probe"); if (last && ["SUCCEEDED", "FAILED"].includes(last.data.state)) break; await bru.sleep(Number(bru.getEnvVar("pollIntervalMs"))); } while (Date.now() < deadline);
+        if (!last || !["SUCCEEDED", "FAILED"].includes(last.data.state)) throw new Error(`Terminal timeout: ${JSON.stringify(last && last.data)}`);
+    - { type: tests, code: 'test("empty PDF exposes only the contracted failure", function () { expect(res.status).to.equal(200); expect(res.body.jobId).to.equal(bru.getVar("emptyJobId")); expect(res.body.state).to.equal("FAILED"); expect(res.body.stage).to.equal("EXTRACTION"); expect(res.body.errorCode).to.equal("DOCUMENT_EMPTY"); });' }
+settings: { encodeUrl: true, timeout: 10000, followRedirects: false, maxRedirects: 0 }

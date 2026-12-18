@@ -1,0 +1,36 @@
+info:
+  name: Accept complete PDF
+  type: http
+  seq: 10
+  tags: [fixtures, e2e]
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "{{fixtureKey}}" }
+    - { name: X-Document-Size, value: "2139" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "910000002" }
+      - { name: sourceMessageId, type: text, value: "{{fixtureSource}}" }
+      - name: document
+        type: file
+        value: [../../../tests/fixtures/candidate_ingestion/valid/complete.pdf]
+        contentType: application/pdf
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const id = bru.interpolate("{{$randomUUID}}");
+        bru.setVar("fixtureSource", `bruno-complete-pdf-${id}`);
+        bru.setVar("fixtureKey", `bruno-complete-pdf-${id}`);
+    - type: after-response
+      code: |-
+        if (res.status === 202) { bru.setVar("completePdfJobId", res.body.jobId); bru.setVar("completePdfStatusUrl", res.body.statusUrl); }
+    - type: tests
+      code: |-
+        test("accepts complete.pdf", function () { expect(res.status).to.equal(202); expect(res.body.status).to.equal("QUEUED"); });
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

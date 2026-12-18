@@ -1,0 +1,36 @@
+info:
+  name: Accept Kitchen Sink (all entities)
+  type: http
+  seq: 40
+  tags: [fixtures, e2e, kitchen-sink]
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "{{fixtureKey}}" }
+    - { name: X-Document-Size, value: "3517" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "910000099" }
+      - { name: sourceMessageId, type: text, value: "{{fixtureSource}}" }
+      - name: document
+        type: file
+        value: [../../../tests/fixtures/candidate_ingestion/valid/kitchen-sink.pdf]
+        contentType: application/pdf
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const id = bru.interpolate("{{$randomUUID}}");
+        bru.setVar("fixtureSource", `bruno-kitchen-sink-${id}`);
+        bru.setVar("fixtureKey", `bruno-kitchen-sink-${id}`);
+    - type: after-response
+      code: |-
+        if (res.status === 202) { bru.setVar("kitchenSinkJobId", res.body.jobId); bru.setVar("kitchenSinkStatusUrl", res.body.statusUrl); }
+    - type: tests
+      code: |-
+        test("accepts kitchen-sink.pdf", function () { expect(res.status).to.equal(202); expect(res.body.status).to.equal("QUEUED"); });
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

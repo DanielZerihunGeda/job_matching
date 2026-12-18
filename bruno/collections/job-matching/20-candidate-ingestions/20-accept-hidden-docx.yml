@@ -1,0 +1,24 @@
+info: { name: Accept hidden-content DOCX, type: http, seq: 20, tags: [fixtures, security, e2e] }
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "{{fixtureKey}}" }
+    - { name: X-Document-Size, value: "37024" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "910000007" }
+      - { name: sourceMessageId, type: text, value: "{{fixtureSource}}" }
+      - name: document
+        type: file
+        value: [../../../tests/fixtures/candidate_ingestion/security/hidden-content.docx]
+        contentType: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+runtime:
+  scripts:
+    - { type: before-request, code: 'const id = bru.interpolate("{{$randomUUID}}"); bru.setVar("fixtureSource", `bruno-hidden-docx-${id}`); bru.setVar("fixtureKey", `bruno-hidden-docx-${id}`);' }
+    - { type: after-response, code: 'if (res.status === 202) { bru.setVar("hiddenDocxJobId", res.body.jobId); bru.setVar("hiddenDocxStatusUrl", res.body.statusUrl); }' }
+    - { type: tests, code: 'test("accepts hidden-content.docx as a structurally valid document", function () { expect(res.status).to.equal(202); });' }
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

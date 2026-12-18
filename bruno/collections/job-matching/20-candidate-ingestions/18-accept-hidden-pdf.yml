@@ -1,0 +1,21 @@
+info: { name: Accept hidden-content PDF, type: http, seq: 18, tags: [fixtures, security, e2e] }
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "{{fixtureKey}}" }
+    - { name: X-Document-Size, value: "1535" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "910000006" }
+      - { name: sourceMessageId, type: text, value: "{{fixtureSource}}" }
+      - { name: document, type: file, value: [../../../tests/fixtures/candidate_ingestion/security/hidden-content.pdf], contentType: application/pdf }
+runtime:
+  scripts:
+    - { type: before-request, code: 'const id = bru.interpolate("{{$randomUUID}}"); bru.setVar("fixtureSource", `bruno-hidden-pdf-${id}`); bru.setVar("fixtureKey", `bruno-hidden-pdf-${id}`);' }
+    - { type: after-response, code: 'if (res.status === 202) { bru.setVar("hiddenPdfJobId", res.body.jobId); bru.setVar("hiddenPdfStatusUrl", res.body.statusUrl); }' }
+    - { type: tests, code: 'test("accepts hidden-content.pdf as a structurally valid document", function () { expect(res.status).to.equal(202); });' }
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

@@ -1,0 +1,96 @@
+{
+  "catalogVersion": "candidate-aliases-v1",
+  "normalizerVersion": "candidate-normalizer-v1",
+  "domains": {
+    "skill": {
+      "fuzzyThreshold": 0.75,
+      "entries": [
+        {"key": "skill:javascript", "display": "JavaScript", "aliases": ["js", "javascript"], "codes": []},
+        {"key": "skill:kubernetes", "display": "Kubernetes", "aliases": ["k8s", "kubernetes"], "codes": []},
+        {"key": "skill:postgresql", "display": "PostgreSQL", "aliases": ["postgres", "postgresql"], "codes": []}
+      ],
+      "ambiguousAliases": {}
+    },
+    "certification": {
+      "fuzzyThreshold": 0.82,
+      "entries": [
+        {"key": "cert:aws:solutions-architect-associate:saa-c03", "display": "AWS Certified Solutions Architect - Associate (SAA-C03)", "aliases": ["aws saa", "aws certified solutions architect associate", "aws certified solutions architect associate saa c03", "saa c03"], "codes": ["SAA-C03"], "metadata": {"issuerKey": "issuer:aws", "level": "associate", "version": "SAA-C03"}},
+        {"key": "cert:aws:solutions-architect-associate:saa-c02", "display": "AWS Certified Solutions Architect - Associate (SAA-C02)", "aliases": ["aws certified solutions architect associate saa c02", "saa c02"], "codes": ["SAA-C02"], "metadata": {"issuerKey": "issuer:aws", "level": "associate", "version": "SAA-C02"}}
+      ],
+      "ambiguousAliases": {}
+    },
+    "certification_issuer": {
+      "fuzzyThreshold": 0.82,
+      "entries": [
+        {"key": "issuer:aws", "display": "Amazon Web Services", "aliases": ["amazon web services", "aws"], "codes": []}
+      ],
+      "ambiguousAliases": {}
+    },
+    "language": {
+      "fuzzyThreshold": 0.80,
+      "entries": [
+        {"key": "language:en", "display": "English", "aliases": ["en", "eng", "english"], "codes": ["en", "eng"]},
+        {"key": "language:am", "display": "Amharic", "aliases": ["am", "amh", "amharic", "አማርኛ"], "codes": ["am", "amh"]},
+        {"key": "language:om", "display": "Oromo", "aliases": ["afaan oromoo", "om", "orm", "oromo"], "codes": ["om", "orm"]}
+      ],
+      "ambiguousAliases": {}
+    },
+    "country": {
+      "fuzzyThreshold": 0.85,
+      "entries": [
+        {"key": "country:US", "display": "US", "aliases": ["united states", "united states of america", "us", "usa"], "codes": ["US", "USA"], "metadata": {"entityType": "country"}},
+        {"key": "country:ET", "display": "ET", "aliases": ["ethiopia", "et", "eth"], "codes": ["ET", "ETH"], "metadata": {"entityType": "country"}}
+      ],
+      "ambiguousAliases": {}
+    },
+    "region": {
+      "fuzzyThreshold": 0.85,
+      "entries": [
+        {"key": "region:ET:AA", "display": "Addis Ababa", "aliases": ["addis ababa", "finfinne"], "codes": ["ET-AA"], "metadata": {"entityType": "region", "countryCode": "ET"}}
+      ],
+      "ambiguousAliases": {}
+    },
+    "city": {
+      "fuzzyThreshold": 0.85,
+      "entries": [
+        {"key": "city:ET:AA:addis-ababa", "display": "Addis Ababa", "aliases": ["addis", "addis ababa", "finfinne"], "codes": [], "metadata": {"entityType": "city", "countryCode": "ET", "regionKey": "region:ET:AA"}}
+      ],
+      "ambiguousAliases": {}
+    },
+    "role_title": {
+      "fuzzyThreshold": 0.75,
+      "entries": [
+        {"key": "role-title:software-engineer", "display": "Software Engineer", "aliases": ["software engineer", "software engineering", "swe"], "codes": []}
+      ],
+      "ambiguousAliases": {}
+    },
+    "industry": {
+      "fuzzyThreshold": 0.78,
+      "entries": [
+        {"key": "industry:financial-services", "display": "Financial Services", "aliases": ["financial services", "fintech"], "codes": []}
+      ],
+      "ambiguousAliases": {}
+    },
+    "employment_type": {
+      "fuzzyThreshold": 0.85,
+      "entries": [
+        {"key": "employment:full-time", "display": "full-time", "aliases": ["full time", "fte"], "codes": []},
+        {"key": "employment:contract", "display": "contract", "aliases": ["contract", "contractor"], "codes": []}
+      ],
+      "ambiguousAliases": {}
+    },
+    "proficiency": {
+      "fuzzyThreshold": 0.85,
+      "entries": [
+        {"key": "proficiency:native", "display": "native", "aliases": ["mother tongue", "native", "native speaker"], "codes": []},
+        {"key": "proficiency:fluent", "display": "fluent", "aliases": ["advanced", "c1", "c2", "fluent"], "codes": []}
+      ],
+      "ambiguousAliases": {}
+    },
+    "organization": {
+      "fuzzyThreshold": 0.90,
+      "entries": [],
+      "ambiguousAliases": {}
+    }
+  }
+}

@@ -1,0 +1,18 @@
+info: { name: Reject unsupported extension, type: http, seq: 2, tags: [negative, security, regression] }
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "extension-{{$randomUUID}}" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "920000002" }
+      - { name: sourceMessageId, type: text, value: "extension-{{$randomUUID}}" }
+      - { name: document, type: file, value: [../../fixtures/unsupported.exe], contentType: application/pdf }
+runtime:
+  scripts:
+    - { type: tests, code: 'test("rejects an unsupported filename before persistence", function () { expect(res.status).to.equal(422); expect(res.body.error.code).to.equal("UNSUPPORTED_EXTENSION"); });' }
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

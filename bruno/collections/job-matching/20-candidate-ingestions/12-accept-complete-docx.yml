@@ -1,0 +1,34 @@
+info:
+  name: Accept complete DOCX
+  type: http
+  seq: 12
+  tags: [fixtures, e2e]
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "{{fixtureKey}}" }
+    - { name: X-Document-Size, value: "37576" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "910000003" }
+      - { name: sourceMessageId, type: text, value: "{{fixtureSource}}" }
+      - name: document
+        type: file
+        value: [../../../tests/fixtures/candidate_ingestion/valid/complete.docx]
+        contentType: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const id = bru.interpolate("{{$randomUUID}}"); bru.setVar("fixtureSource", `bruno-complete-docx-${id}`); bru.setVar("fixtureKey", `bruno-complete-docx-${id}`);
+    - type: after-response
+      code: |-
+        if (res.status === 202) { bru.setVar("completeDocxJobId", res.body.jobId); bru.setVar("completeDocxStatusUrl", res.body.statusUrl); }
+    - type: tests
+      code: |-
+        test("accepts complete.docx", function () { expect(res.status).to.equal(202); expect(res.body.status).to.equal("QUEUED"); });
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

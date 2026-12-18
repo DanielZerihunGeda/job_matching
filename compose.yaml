@@ -1,0 +1,205 @@
+name: job-matching
+
+x-service-defaults: &service-defaults
+  init: true
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+services:
+  api:
+    <<: *service-defaults
+    image: ${API_IMAGE:?API_IMAGE must be set in .env}:${IMAGE_TAG:?IMAGE_TAG must be set in .env}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      APP_NAME: ${APP_NAME:?APP_NAME must be set in .env}
+      APP_VERSION: ${APP_VERSION:?APP_VERSION must be set in .env}
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:?APP_ENVIRONMENT must be set in .env}
+      APP_DEBUG: ${APP_DEBUG:?APP_DEBUG must be set in .env}
+      APP_DOCS_ENABLED: ${APP_DOCS_ENABLED:?APP_DOCS_ENABLED must be set in .env}
+      APP_SERVICE_CREDENTIAL: ${APP_SERVICE_CREDENTIAL:?APP_SERVICE_CREDENTIAL must be set in .env}
+      APP_SERVICE_IDENTITY: ${APP_SERVICE_IDENTITY:?APP_SERVICE_IDENTITY must be set in .env}
+      APP_RETENTION_DAYS: ${APP_RETENTION_DAYS:?APP_RETENTION_DAYS must be set in .env}
+      APP_HEALTH_TIMEOUT_SECONDS: ${APP_HEALTH_TIMEOUT_SECONDS:?APP_HEALTH_TIMEOUT_SECONDS must be set in .env}
+      POSTGRES_DSN: "postgresql://${POSTGRES_USER:?POSTGRES_USER must be set in .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB must be set in .env}"
+      POSTGRES_SCHEMA_NAME: ${POSTGRES_SCHEMA_NAME:?POSTGRES_SCHEMA_NAME must be set in .env}
+      POSTGRES_MIN_POOL_SIZE: ${POSTGRES_MIN_POOL_SIZE:?POSTGRES_MIN_POOL_SIZE must be set in .env}
+      POSTGRES_MAX_POOL_SIZE: ${POSTGRES_MAX_POOL_SIZE:?POSTGRES_MAX_POOL_SIZE must be set in .env}
+      POSTGRES_STATEMENT_TIMEOUT_SECONDS: ${POSTGRES_STATEMENT_TIMEOUT_SECONDS:?POSTGRES_STATEMENT_TIMEOUT_SECONDS must be set in .env}
+      POSTGRES_LOCK_TIMEOUT_SECONDS: ${POSTGRES_LOCK_TIMEOUT_SECONDS:?POSTGRES_LOCK_TIMEOUT_SECONDS must be set in .env}
+      POSTGRES_CONNECT_TIMEOUT_SECONDS: ${POSTGRES_CONNECT_TIMEOUT_SECONDS:?POSTGRES_CONNECT_TIMEOUT_SECONDS must be set in .env}
+      NEO4J_URI: ${NEO4J_URI:?NEO4J_URI must be set in .env}
+      NEO4J_USERNAME: ${NEO4J_USERNAME:?NEO4J_USERNAME must be set in .env}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set in .env}
+      NEO4J_DATABASE: ${NEO4J_DATABASE:?NEO4J_DATABASE must be set in .env}
+      NEO4J_MAX_CONNECTION_POOL_SIZE: ${NEO4J_MAX_CONNECTION_POOL_SIZE:?NEO4J_MAX_CONNECTION_POOL_SIZE must be set in .env}
+      NEO4J_CONNECTION_ACQUISITION_TIMEOUT_SECONDS: ${NEO4J_CONNECTION_ACQUISITION_TIMEOUT_SECONDS:?NEO4J_CONNECTION_ACQUISITION_TIMEOUT_SECONDS must be set in .env}
+      NEO4J_CONNECTION_TIMEOUT_SECONDS: ${NEO4J_CONNECTION_TIMEOUT_SECONDS:?NEO4J_CONNECTION_TIMEOUT_SECONDS must be set in .env}
+      NEO4J_QUERY_TIMEOUT_SECONDS: ${NEO4J_QUERY_TIMEOUT_SECONDS:?NEO4J_QUERY_TIMEOUT_SECONDS must be set in .env}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:?UPLOAD_MAX_BYTES must be set in .env}
+      UPLOAD_TEMP_DIRECTORY: /tmp/candidate-ingestion
+      TMPDIR: /tmp/candidate-ingestion
+      UPLOAD_CLAMAV_SOCKET: /run/clamav/clamd.sock
+      UPLOAD_CLAMAV_CONNECT_TIMEOUT_SECONDS: ${UPLOAD_CLAMAV_CONNECT_TIMEOUT_SECONDS:?UPLOAD_CLAMAV_CONNECT_TIMEOUT_SECONDS must be set in .env}
+      UPLOAD_CLAMAV_READ_TIMEOUT_SECONDS: ${UPLOAD_CLAMAV_READ_TIMEOUT_SECONDS:?UPLOAD_CLAMAV_READ_TIMEOUT_SECONDS must be set in .env}
+      UPLOAD_API_TIMEOUT_SECONDS: ${UPLOAD_API_TIMEOUT_SECONDS:?UPLOAD_API_TIMEOUT_SECONDS must be set in .env}
+      WORKER_POLL_INTERVAL_SECONDS: ${WORKER_POLL_INTERVAL_SECONDS:?WORKER_POLL_INTERVAL_SECONDS must be set in .env}
+      WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:?WORKER_BATCH_SIZE must be set in .env}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:?WORKER_CONCURRENCY must be set in .env}
+      WORKER_LLM_CONCURRENCY: ${WORKER_LLM_CONCURRENCY:?WORKER_LLM_CONCURRENCY must be set in .env}
+      WORKER_GRAPH_CONCURRENCY: ${WORKER_GRAPH_CONCURRENCY:?WORKER_GRAPH_CONCURRENCY must be set in .env}
+      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:?WORKER_LEASE_SECONDS must be set in .env}
+      WORKER_HEARTBEAT_SECONDS: ${WORKER_HEARTBEAT_SECONDS:?WORKER_HEARTBEAT_SECONDS must be set in .env}
+      WORKER_SHUTDOWN_GRACE_SECONDS: ${WORKER_SHUTDOWN_GRACE_SECONDS:?WORKER_SHUTDOWN_GRACE_SECONDS must be set in .env}
+      WORKER_STAGE_TIMEOUT_SECONDS: ${WORKER_STAGE_TIMEOUT_SECONDS:?WORKER_STAGE_TIMEOUT_SECONDS must be set in .env}
+      WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:?WORKER_MAX_ATTEMPTS must be set in .env}
+      WORKER_RETRY_BASE_SECONDS: ${WORKER_RETRY_BASE_SECONDS:?WORKER_RETRY_BASE_SECONDS must be set in .env}
+      WORKER_RETRY_MAX_SECONDS: ${WORKER_RETRY_MAX_SECONDS:?WORKER_RETRY_MAX_SECONDS must be set in .env}
+      EXTRACTION_MAX_PAGES: ${EXTRACTION_MAX_PAGES:?EXTRACTION_MAX_PAGES must be set in .env}
+      EXTRACTION_MAX_CHARACTERS: ${EXTRACTION_MAX_CHARACTERS:?EXTRACTION_MAX_CHARACTERS must be set in .env}
+      EXTRACTION_MAX_DOCX_ENTRIES: ${EXTRACTION_MAX_DOCX_ENTRIES:?EXTRACTION_MAX_DOCX_ENTRIES must be set in .env}
+      EXTRACTION_MIN_BBOX_INTERSECTION_RATIO: ${EXTRACTION_MIN_BBOX_INTERSECTION_RATIO:?EXTRACTION_MIN_BBOX_INTERSECTION_RATIO must be set in .env}
+      EXTRACTION_MIN_OPACITY: ${EXTRACTION_MIN_OPACITY:?EXTRACTION_MIN_OPACITY must be set in .env}
+      EXTRACTION_MIN_CONTRAST_RATIO: ${EXTRACTION_MIN_CONTRAST_RATIO:?EXTRACTION_MIN_CONTRAST_RATIO must be set in .env}
+      EXTRACTION_INCLUDE_HEADERS_FOOTERS: ${EXTRACTION_INCLUDE_HEADERS_FOOTERS:?EXTRACTION_INCLUDE_HEADERS_FOOTERS must be set in .env}
+      EXTRACTION_REJECT_REPAIRED_PDF: ${EXTRACTION_REJECT_REPAIRED_PDF:?EXTRACTION_REJECT_REPAIRED_PDF must be set in .env}
+      LLM_ENDPOINT: ${LLM_ENDPOINT:?LLM_ENDPOINT must be set in .env}
+      LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY must be set in .env}
+      LLM_MODEL: ${LLM_MODEL:?LLM_MODEL must be set in .env}
+      LLM_SCHEMA_VERSION: ${LLM_SCHEMA_VERSION:?LLM_SCHEMA_VERSION must be set in .env}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:?LLM_TIMEOUT_SECONDS must be set in .env}
+      LLM_VALIDATION_RETRIES: ${LLM_VALIDATION_RETRIES:?LLM_VALIDATION_RETRIES must be set in .env}
+      LLM_MAX_TRUSTED_TEXT_CHARACTERS: ${LLM_MAX_TRUSTED_TEXT_CHARACTERS:?LLM_MAX_TRUSTED_TEXT_CHARACTERS must be set in .env}
+      LLM_PROMPT_VERSION: ${LLM_PROMPT_VERSION:?LLM_PROMPT_VERSION must be set in .env}
+      LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:?LLM_MAX_OUTPUT_TOKENS must be set in .env}
+      EMBEDDING_ENDPOINT: ${EMBEDDING_ENDPOINT:?EMBEDDING_ENDPOINT must be set in .env}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:?EMBEDDING_API_KEY must be set in .env}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:?EMBEDDING_MODEL must be set in .env}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:?EMBEDDING_DIMENSIONS must be set in .env}
+      EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:?EMBEDDING_TIMEOUT_SECONDS must be set in .env}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:?EMBEDDING_BATCH_SIZE must be set in .env}
+      SEARCH_CANDIDATE_SET_LIMIT: ${SEARCH_CANDIDATE_SET_LIMIT:?SEARCH_CANDIDATE_SET_LIMIT must be set in .env}
+      SEARCH_EXACT_SEMANTIC_CANDIDATE_LIMIT: ${SEARCH_EXACT_SEMANTIC_CANDIDATE_LIMIT:?SEARCH_EXACT_SEMANTIC_CANDIDATE_LIMIT must be set in .env}
+      SEARCH_ANN_OVERFETCH: ${SEARCH_ANN_OVERFETCH:?SEARCH_ANN_OVERFETCH must be set in .env}
+      SEARCH_SEMANTIC_RESULT_LIMIT: ${SEARCH_SEMANTIC_RESULT_LIMIT:?SEARCH_SEMANTIC_RESULT_LIMIT must be set in .env}
+      OBSERVABILITY_COMMIT_ID: ${OBSERVABILITY_COMMIT_ID:?OBSERVABILITY_COMMIT_ID must be set in .env}
+      OBSERVABILITY_REGION: ${OBSERVABILITY_REGION:?OBSERVABILITY_REGION must be set in .env}
+      OBSERVABILITY_INSTANCE_ID: ${OBSERVABILITY_INSTANCE_ID:?OBSERVABILITY_INSTANCE_ID must be set in .env}
+      OBSERVABILITY_LOG_FORMAT: json
+      OBSERVABILITY_METRIC_NAMESPACE: ${OBSERVABILITY_METRIC_NAMESPACE:?OBSERVABILITY_METRIC_NAMESPACE must be set in .env}
+      OBSERVABILITY_TRACE_EXPORTER: ${OBSERVABILITY_TRACE_EXPORTER:?OBSERVABILITY_TRACE_EXPORTER must be set in .env}
+      OBSERVABILITY_TRACE_SAMPLE_RATIO: ${OBSERVABILITY_TRACE_SAMPLE_RATIO:?OBSERVABILITY_TRACE_SAMPLE_RATIO must be set in .env}
+      OBSERVABILITY_TRACE_OTLP_ENDPOINT: ${OBSERVABILITY_TRACE_OTLP_ENDPOINT-}
+    ports:
+      - "${API_PORT:?API_PORT must be set in .env}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp/candidate-ingestion:size=64m,mode=0700,uid=10001,gid=10001
+    volumes:
+      - clamav-socket:/run/clamav:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 45s
+    networks:
+      - public
+      - backend
+
+  postgres:
+    <<: *service-defaults
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      - postgres18_data:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    stop_grace_period: 60s
+    networks:
+      - backend
+
+  neo4j:
+    <<: *service-defaults
+    image: neo4j:latest
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    environment:
+      NEO4J_AUTH: ${NEO4J_USERNAME:?NEO4J_USERNAME must be set in .env}/${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set in .env}
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q --spider http://127.0.0.1:7474 || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    stop_grace_period: 60s
+    networks:
+      - backend
+      - host-access
+
+  clamav:
+    <<: *service-defaults
+    image: clamav/clamav:1.4
+    volumes:
+      - clamav-data:/var/lib/clamav
+      - clamav-socket:/tmp
+    healthcheck:
+      test:
+        - CMD
+        - clamdcheck.sh
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    stop_grace_period: 30s
+    networks:
+      - backend
+
+networks:
+  public:
+  backend:
+    internal: true
+
+  host-access:
+    driver: bridge
+
+volumes:
+  postgres18_data:
+  neo4j-data:
+  neo4j-logs:
+  clamav-data:
+  clamav-socket:

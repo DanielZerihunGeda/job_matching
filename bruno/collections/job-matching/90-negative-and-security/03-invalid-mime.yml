@@ -1,0 +1,18 @@
+info: { name: Reject MIME mismatch, type: http, seq: 3, tags: [negative, security, regression] }
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "mime-{{$randomUUID}}" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "920000003" }
+      - { name: sourceMessageId, type: text, value: "mime-{{$randomUUID}}" }
+      - { name: document, type: file, value: [../../../tests/fixtures/candidate_ingestion/valid/minimal.pdf], contentType: text/plain }
+runtime:
+  scripts:
+    - { type: tests, code: 'test("rejects a MIME declaration inconsistent with the filename", function () { expect(res.status).to.equal(422); expect(res.body.error.code).to.equal("INVALID_MIME"); });' }
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

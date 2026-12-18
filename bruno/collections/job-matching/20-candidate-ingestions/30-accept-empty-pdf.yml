@@ -1,0 +1,21 @@
+info: { name: Accept empty PDF for asynchronous validation, type: http, seq: 30, tags: [fixtures, processing-rejection, negative, e2e] }
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/candidate-ingestions"
+  headers:
+    - { name: Accept, value: application/json }
+    - { name: Authorization, value: "Bearer {{serviceCredential}}" }
+    - { name: Idempotency-Key, value: "{{fixtureKey}}" }
+    - { name: X-Document-Size, value: "702" }
+  body:
+    type: multipart-form
+    data:
+      - { name: telegramId, type: text, value: "910000008" }
+      - { name: sourceMessageId, type: text, value: "{{fixtureSource}}" }
+      - { name: document, type: file, value: [../../../tests/fixtures/candidate_ingestion/invalid/empty.pdf], contentType: application/pdf }
+runtime:
+  scripts:
+    - { type: before-request, code: 'const id = bru.interpolate("{{$randomUUID}}"); bru.setVar("fixtureSource", `bruno-empty-${id}`); bru.setVar("fixtureKey", `bruno-empty-${id}`);' }
+    - { type: after-response, code: 'if (res.status === 202) { bru.setVar("emptyJobId", res.body.jobId); bru.setVar("emptyStatusUrl", res.body.statusUrl); }' }
+    - { type: tests, code: 'test("durably accepts the structurally valid empty PDF for worker validation", function () { expect(res.status).to.equal(202); });' }
+settings: { encodeUrl: true, timeout: 30000, followRedirects: false, maxRedirects: 0 }

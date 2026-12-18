@@ -302,6 +302,166 @@ src/job_matching/
 
 ---
 
+## Alias Catalog Enrichment (Offline LLM-Assisted)
+
+The alias catalog (`src/job_matching/resources/alias_catalog.v1.json`) is the authoritative source for canonical entity resolution across all domains (skills, certifications, locations, languages, etc.). While the catalog is hand-curated, we provide an **offline enrichment pipeline** to help propose new aliases using an LLM — without ever changing the runtime resolution behavior.
+
+### Key Principles
+
+- **Catalog-side only** — Enrichment runs as a separate batch job, never during ingestion or search
+- **No runtime LLM calls** — `AliasResolver`, `CandidateGraphProjector`, and `SearchIntentResolver` remain purely deterministic
+- **Domain-scoped validation** — Alias uniqueness is validated within each domain only (cross-domain collisions are intentionally NOT checked, per architecture)
+- **Human-in-the-loop** — Proposals are reviewed before merging; no auto-writes to the catalog
+
+### Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    ALIAS ENRICHMENT PIPELINE (OFFLINE)                      │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  alias_catalog.v1.json ──▶ LLM Candidate Generation ──▶ Validation Gate    │
+│                              (per entity, batched)    (domain-scoped)       │
+│                                  │                        │                │
+│                                  ▼                        ▼                │
+│                          Proposed Aliases         Validation Report       │
+│                                  │                        │                │
+│                                  └──────────┬─────────────┘                │
+│                                             ▼                            │
+│                                    Human Review (diff)                   │
+│                                             │                            │
+│                                             ▼                            │
+│                                    alias_catalog.v2.json                 │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Running the Enrichment Job
+
+```bash
+# Dry run for a single domain (default output: markdown to stdout)
+uv run python -m job_matching.services.alias_enrichment.enrichment_job --domain skill --dry-run
+
+# Full run for all domains, save markdown report
+uv run python -m job_matching.services.alias_enrichment.enrichment_job --all-domains --output report.md
+
+# Limit entities per domain (for testing)
+uv run python -m job_matching.services.alias_enrichment.enrichment_job --domain certification --limit 5 --output candidates.json --format json
+
+# After human review, apply approved report to create new catalog version
+uv run python -m job_matching.services.alias_enrichment.enrichment_job --apply-report report.json --output-catalog src/job_matching/resources/alias_catalog.v2.json
+```
+
+### CLI Options
+
+| Option | Description |
+|--------|-------------|
+| `--catalog PATH` | Path to input catalog (default: `src/job_matching/resources/alias_catalog.v1.json`) |
+| `--domain DOMAIN` | Single domain to process (skill, certification, city, language, country, region, role_title, industry, employment_type, proficiency, organization, certification_issuer) |
+| `--all-domains` | Process all domains |
+| `--limit N` | Limit entities per domain (for testing) |
+| `--dry-run` | Default: no catalog changes, just produce report |
+| `--output PATH` | Output report file (default: stdout) |
+| `--format FORMAT` | `markdown` or `json` (default: markdown) |
+| `--apply-report PATH` | Apply a previously generated JSON report to create new catalog version |
+| `--output-catalog PATH` | Output path for new catalog version (required with `--apply-report`) |
+
+### Validation Gate (Domain-Scoped)
+
+The validation gate enforces these rules **within each domain only**:
+
+1. **Within-domain uniqueness** — Reject if `normalize_text(alias)` already belongs to a **different** canonical key in the same domain
+2. **Canonical collision** — Reject if normalized alias equals another entity's canonical display name in the same domain
+3. **Format sanity** — Reject aliases that are:
+   - Too short (< 2 chars after normalization, configurable)
+   - In the generic denylist (overly broad terms like "api", "ui", "dev", "v1", etc.)
+
+Cross-domain collisions are **not checked** — `skill:python` and `city:python` can both exist because `canonical_key()` prefixes with domain.
+
+### Report Formats
+
+**Markdown** (human-readable diff):
+```markdown
+## Domain: skill
+
+### Entity: `skill:javascript` (JavaScript)
+**Existing Aliases:** js, javascript
+
+#### ✅ Accepted
+- `ecmascript` → `ecmascript`
+- `es6` → `es6`
+
+#### ❌ Rejected
+- `ts` → `ts` — normalized alias already belongs to different entity in same domain: ['skill:typescript']
+- `python` → `python` — alias in generic denylist
+```
+
+**JSON** (machine-readable):
+```json
+{
+  "catalog_version": "candidate-aliases-v1",
+  "normalizer_version": "candidate-normalizer-v1",
+  "domain_reports": {
+    "skill": {
+      "entity_reports": [
+        {
+          "canonical_key": "skill:javascript",
+          "canonical_display": "JavaScript",
+          "existing_aliases": ["js", "javascript"],
+          "proposed_aliases": ["ecmascript", "es6", "ts"],
+          "results": [
+            {"proposed_alias": "ecmascript", "normalized_alias": "ecmascript", "status": "accepted", "reason": "passed all validation checks"},
+            {"proposed_alias": "es6", "normalized_alias": "es6", "status": "accepted", "reason": "passed all validation checks"},
+            {"proposed_alias": "ts", "normalized_alias": "ts", "status": "rejected", "reason": "normalized alias already belongs to different entity in same domain: ['skill:typescript']"}
+          ]
+        }
+      ],
+      "summary": {"accepted": 2, "rejected": 1, "needs_human_review": 0, "total": 3}
+    }
+  }
+}
+```
+
+### Versioning & Deployment
+
+- On approval, the tool produces `alias_catalog.v2.json` (or next version) — **never mutates in place**
+- Version increment follows the `v{N}` suffix pattern in `catalogVersion`
+- Compatible with `normalizerVersion` gating so in-flight graph state isn't affected by the new catalog version
+- Deploy by replacing the catalog file and restarting workers (or hot-reload if implemented)
+
+### Testing
+
+```bash
+# Run validation tests
+uv run pytest tests/test_alias_enrichment_validation.py -v
+
+# All tests pass: 21 tests covering:
+# - Basic validation (length, denylist, acceptance)
+# - Within-domain uniqueness (different entity, same entity duplicate)
+# - Canonical display collision
+# - Cross-domain isolation (NOT checked)
+# - Certification domain specifics
+# - City domain specifics
+# - Domain-level and multi-domain validation
+# - Idempotency
+# - Edge cases (special chars, unicode)
+# - Report structure
+```
+
+### Constraints & Guarantees
+
+| Constraint | Status |
+|------------|--------|
+| No changes to `AliasResolver.resolve()` | ✅ Enforced |
+| No changes to `CandidateGraphProjector._resolve()` | ✅ Enforced |
+| No changes to `SearchIntentResolver` | ✅ Enforced |
+| No changes to `canonical_key()` / `normalized_aliases()` | ✅ Enforced |
+| No runtime LLM calls during ingestion/search | ✅ Enforced (offline only) |
+| No reads/writes to live Neo4j `normalizedAliases` | ✅ Catalog-side only |
+| Idempotent runs | ✅ Same input → same output |
+
+---
+
 ## TODO / Roadmap
 
 - [ ] **RedisVL semantic caching for candidate matching** — Cache embedding lookups and match results using Redis Vector Library (RedisVL) to accelerate repeated job description queries. Semantic cache keys derived from normalized intent hashes; TTL and invalidation tied to candidate graph projection snapshots.

@@ -8,14 +8,14 @@ from contextlib import suppress
 from typing import Any, Literal, LiteralString, cast
 
 from neo4j import (
+    READ_ACCESS,
+    WRITE_ACCESS,
     AsyncDriver,
     AsyncGraphDatabase,
     AsyncSession,
     EagerResult,
     Query,
-    READ_ACCESS,
     RoutingControl,
-    WRITE_ACCESS,
 )
 
 from job_matching.core.config import Neo4jSettings
@@ -79,12 +79,8 @@ class Neo4jConnector:
                     self.settings.connection_acquisition_timeout_seconds
                 ),
                 connection_timeout=self.settings.connection_timeout_seconds,
-                max_connection_lifetime=(
-                    self.settings.max_connection_lifetime_seconds
-                ),
-                liveness_check_timeout=(
-                    self.settings.liveness_check_timeout_seconds
-                ),
+                max_connection_lifetime=(self.settings.max_connection_lifetime_seconds),
+                liveness_check_timeout=(self.settings.liveness_check_timeout_seconds),
                 max_transaction_retry_time=(
                     self.settings.max_transaction_retry_time_seconds
                 ),

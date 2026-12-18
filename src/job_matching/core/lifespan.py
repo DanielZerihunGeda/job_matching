@@ -1,22 +1,24 @@
-"""Application startup and shutdown lifecycle."""
+"""FastAPI lifespan ownership for the single application runtime."""
 
-import logging
+from __future__ import annotations
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-logger = logging.getLogger(__name__)
+from job_matching.observability import enrich_event
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Own shared resources that require startup and shutdown handling."""
-
-    logger.info("Starting %s", app.title)
-    await app.state.neo4j.start()
+    await app.state.runtime.start()
+    app.state.ingestion_repository = app.state.runtime.ingestion_repository
+    enrich_event(outcome="started")
     try:
         yield
     finally:
-        await app.state.neo4j.close()
-        logger.info("Stopping %s", app.title)
+        await app.state.runtime.close()
+
+
+__all__ = ["lifespan"]

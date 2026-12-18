@@ -1,6 +1,6 @@
-"""Database connections and session management."""
-"""Database connectors exposed by the application package."""
+"""Database connection foundations."""
 
 from job_matching.db.neo4j import Neo4jConnector
+from job_matching.db.postgres import MigrationRunner, PostgresConnector
 
-__all__ = ["Neo4jConnector"]
+__all__ = ["MigrationRunner", "Neo4jConnector", "PostgresConnector"]
