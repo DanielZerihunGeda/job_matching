@@ -138,12 +138,12 @@ class CandidateMatchingService:
                     plan.hard_constraints
                 )
                 eligible.counts(candidatePoolSize=len(candidate_ids))
-                eligible.output(candidate_ids)
+                eligible.output_rows(candidate_ids)
             with trace_stage("neo4j.candidate_facts") as retrieval:
                 retrieval.input(candidate_ids)
                 facts = await self.repository.candidate_facts(candidate_ids)
                 retrieval.counts(candidateCount=len(facts))
-                retrieval.output(facts)
+                retrieval.output_rows(facts)
         except IngestionError:
             raise
         except (
@@ -165,7 +165,19 @@ class CandidateMatchingService:
             )
             search.input(plan.semantic_queries)
             semantic = await self._semantic(plan, candidate_ids)
-            search.output(semantic)
+            if semantic:
+                search.output_rows(
+                    {
+                        "candidate_id": candidate_id,
+                        "scores": {
+                            key: scores.get(candidate_id, 0)
+                            for key, scores in semantic.items()
+                        },
+                    }
+                    for candidate_id in candidate_ids
+                )
+            else:
+                search.output([])
         with trace_stage("matching.score") as scoring:
             scoring.input(
                 {
@@ -387,32 +399,30 @@ class CandidateMatchingService:
             )
         )
         if capture:
-            scoring.output(
-                [
-                    {
-                        "candidate_id": item.candidate_id,
-                        "rank": rank,
-                        "total": item.final_score,
-                        "qualifying": qualified,
-                        "cut_by_limit": qualified
-                        and result_limit is not None
-                        and rank > result_limit,
-                        "signals": [
-                            {
-                                "signal_id": score.signal_id,
-                                "score": score.score,
-                                "weight": signal.weight,
-                                "method": score.match_method,
-                            }
-                            for score, signal in zip(
-                                (*item.structured_signals, *item.semantic_signals),
-                                (*plan.structured_signals, *plan.semantic_queries),
-                                strict=True,
-                            )
-                        ],
-                    }
-                    for rank, (qualified, item) in enumerate(ranked, 1)
-                ]
+            scoring.output_rows(
+                {
+                    "candidate_id": item.candidate_id,
+                    "rank": rank,
+                    "total": item.final_score,
+                    "qualifying": qualified,
+                    "cut_by_limit": qualified
+                    and result_limit is not None
+                    and rank > result_limit,
+                    "signals": [
+                        {
+                            "signal_id": score.signal_id,
+                            "score": score.score,
+                            "weight": signal.weight,
+                            "method": score.match_method,
+                        }
+                        for score, signal in zip(
+                            (*item.structured_signals, *item.semantic_signals),
+                            (*plan.structured_signals, *plan.semantic_queries),
+                            strict=True,
+                        )
+                    ],
+                }
+                for rank, (qualified, item) in enumerate(ranked, 1)
             )
         return [item for qualified, item in ranked if qualified]
 

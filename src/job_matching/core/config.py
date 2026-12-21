@@ -267,8 +267,12 @@ class ObservabilitySettings(BaseSettings):
     capture_payloads: bool = False
     redaction_key: SecretStr = SecretStr("")
     langfuse_host: str = Field("", validation_alias="LANGFUSE_HOST")
-    langfuse_public_key: SecretStr = Field(SecretStr(""), validation_alias="LANGFUSE_PUBLIC_KEY")
-    langfuse_secret_key: SecretStr = Field(SecretStr(""), validation_alias="LANGFUSE_SECRET_KEY")
+    langfuse_public_key: SecretStr = Field(
+        SecretStr(""), validation_alias="LANGFUSE_PUBLIC_KEY"
+    )
+    langfuse_secret_key: SecretStr = Field(
+        SecretStr(""), validation_alias="LANGFUSE_SECRET_KEY"
+    )
     trace_otlp_endpoint: str | None = None
     trace_sample_ratio: float = Field(default=0.1, ge=0, le=1)
     region: str = "local"
@@ -287,14 +291,24 @@ class ObservabilitySettings(BaseSettings):
     @model_validator(mode="after")
     def validate_exporter(self) -> ObservabilitySettings:
         if self.capture_payloads and not self.redaction_key.get_secret_value().strip():
-            raise ValueError("OBSERVABILITY_REDACTION_KEY is required for payload capture")
+            raise ValueError(
+                "OBSERVABILITY_REDACTION_KEY is required for payload capture"
+            )
         if self.trace_exporter == "langfuse":
             host = urlsplit(self.langfuse_host)
-            if (host.scheme != "https" or not host.hostname or host.username is not None
-                or host.query or host.fragment or host.path.strip("/")
+            if (
+                host.scheme != "https"
+                or not host.hostname
+                or host.username is not None
+                or host.query
+                or host.fragment
+                or host.path.strip("/")
                 or not self.langfuse_public_key.get_secret_value().strip()
-                or not self.langfuse_secret_key.get_secret_value().strip()):
-                raise ValueError("Langfuse requires an HTTPS origin and both project keys")
+                or not self.langfuse_secret_key.get_secret_value().strip()
+            ):
+                raise ValueError(
+                    "Langfuse requires an HTTPS origin and both project keys"
+                )
         if self.trace_exporter == "otlp" and not self.trace_otlp_endpoint:
             raise ValueError(
                 "OTLP trace endpoint is required when the OTLP exporter is enabled"

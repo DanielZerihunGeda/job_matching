@@ -42,7 +42,7 @@ def create_app(
 ) -> FastAPI:
     resolved = settings or get_settings()
     configure_logging()
-    tracing = configure_tracing(resolved)
+    configure_tracing(resolved)
     application = FastAPI(
         title=resolved.name,
         version=resolved.version,
@@ -78,7 +78,7 @@ def create_app(
     )
     application.add_middleware(WideEventMiddleware, settings=resolved)
     application.include_router(api_router)
-    instrument(application, tracing.provider)
+    instrument(application)
     return application
 
 

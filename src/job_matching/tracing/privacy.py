@@ -42,13 +42,13 @@ _FIELDS = {
     "password": "SECRET",
 }
 _CONTACT = re.compile(
-    r"(?P<EMAIL>[\w.+%-]{1,128}@[\w.-]+\.[a-z]{2,})"
-    r"|(?P<URL>\b(?:https?://|www\.|(?:[\w-]+\.)+(?:com|net|org|io|dev|me|co|et)\b)[^\s<>\"']*)"
-    r"|(?P<TELEGRAM>@[\w]+|\btelegram[ _-]*(?:user[ _-]*)?(?:id)?[ :=#]*-?\d+)"
-    r"|(?P<PHONE>(?<![\w-])\+?\(?(?:\d[() .-]*){6,18}\d(?![\w-]))",
+    r"(?P<EMAIL>(?<![\w.+%-])[\w.+%-]+@[\w.-]+\.[a-z]{2,})"
+    r"|(?P<URL>\b(?:https?://|www\.|(?:[\w-]{1,63}\.){1,10}(?:[a-z]{2,63}(?=/)|com|net|org|io|dev|me|co|et|design|test)\b)[^\s<>\"']*)"
+    r"|(?P<TELEGRAM>@[\w]+|\btelegram[ _-]*(?:user[ _-]*)?(?:id)?[\s:=#(]*-?\d+\)?)"
+    r"|(?P<PHONE>(?<!\w)\+?\(?(?:\d[() .\t\u00a0\u202f‐‑–-]*){6,18}\d(?!\w))",
     re.IGNORECASE,
 )
-_MAX_BYTES = 32 * 1024
+MAX_BYTES = 32 * 1024
 
 
 def _truncate(masked: str, original: str, limit: int) -> str:
@@ -76,10 +76,17 @@ class Privacy:
         digest = hmac.digest(self.key, self.prefix + normalized.encode(), "sha256")
         return f"[{kind}_{digest.hex()[:10]}]"
 
+    def _contact(self, match: re.Match[str]) -> str:
+        value = match[0]
+        if match.lastgroup == "URL":
+            url = value.rstrip(".,;:!?)")
+            return self._placeholder("URL", url) + value[len(url) :]
+        return self._placeholder(str(match.lastgroup), value)
+
     def _text(self, value: str) -> str:
-        masked = _CONTACT.sub(
-            lambda m: self._placeholder(str(m.lastgroup), m[0]), value
-        )
+        if re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", value, re.I):
+            return value
+        masked = _CONTACT.sub(self._contact, value)
         if self.name:
             masked = self.name.sub(lambda m: self._placeholder("NAME", m[0]), masked)
         if isinstance(value, DocumentText) and (
@@ -97,7 +104,13 @@ class Privacy:
             result = {}
             for key, item in value.items():
                 field = str(key).replace("_", "").casefold()
-                if field in {"embedding", "embeddings", "vector", "vectors"}:
+                if field in {
+                    "embedding",
+                    "embeddings",
+                    "vector",
+                    "vectors",
+                    "queryembedding",
+                }:
                     continue
                 result[self._text(str(key))] = self._mask(
                     item, kind or _FIELDS.get(field)
@@ -115,12 +128,20 @@ class Privacy:
             self._text(str(value)) if not isinstance(value, str) else self._text(value)
         )
 
-    def __call__(self, value: object) -> str:
+    def __call__(self, value: object, field: str = "") -> str:
+        kind = _FIELDS.get(field.replace("_", "").casefold())
         encoded = json.dumps(
-            self._mask(value), ensure_ascii=False, separators=(",", ":")
+            self._mask(value, kind), ensure_ascii=False, separators=(",", ":")
         )
         data = encoded.encode()
-        if len(data) <= _MAX_BYTES:
+        if len(data) <= MAX_BYTES:
             return encoded
-        prefix = data[: _MAX_BYTES - 150].decode(errors="ignore")
-        return _truncate(encoded, encoded, len(prefix))
+        # Keep the marker readable and the capped value valid JSON, including
+        # when quotes, backslashes or multibyte characters straddle the cap.
+        prefix = data[: MAX_BYTES - 150].decode(errors="ignore")
+        while (
+            excess := len(json.dumps(prefix, ensure_ascii=False).encode())
+            - (MAX_BYTES - 150)
+        ) > 0:
+            prefix = prefix[: -max(1, excess // 2)]
+        return json.dumps(_truncate(encoded, encoded, len(prefix)), ensure_ascii=False)

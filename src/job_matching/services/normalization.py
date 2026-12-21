@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
 NORMALIZER_VERSION = "candidate-normalizer-v1"
@@ -86,12 +87,18 @@ class ResolutionCandidate:
     normalized_value: str
 
 
+class EntityComparison(NamedTuple):
+    score: float
+    value: str
+    entity_id: str
+
+
 @dataclass(frozen=True, slots=True)
 class ResolutionDecision:
     entity_id: str | None
     method: str
     score: float
-    comparisons: tuple[tuple[float, str, str], ...] = ()
+    comparisons: tuple[EntityComparison, ...] = ()
 
 
 def choose_fuzzy(
@@ -101,29 +108,30 @@ def choose_fuzzy(
 ) -> ResolutionDecision:
     scored = sorted(
         (
-            (
+            EntityComparison(
                 levenshtein_similarity(value, item.normalized_value),
                 item.normalized_value,
                 item.entity_id,
             )
             for item in candidates
         ),
-        key=lambda item: (-item[0], item[1], item[2]),
+        key=lambda item: (-item.score, item.value, item.entity_id),
     )
-    if not scored or scored[0][0] < threshold:
+    if not scored or scored[0].score < threshold:
         return ResolutionDecision(
             None,
             "created_below_threshold",
-            scored[0][0] if scored else 0.0,
+            scored[0].score if scored else 0.0,
             tuple(scored),
         )
-    score, _, entity_id = scored[0]
-    return ResolutionDecision(entity_id, "fuzzy_reused", score, tuple(scored))
+    best = scored[0]
+    return ResolutionDecision(best.entity_id, "fuzzy_reused", best.score, tuple(scored))
 
 
 __all__ = [
     "FUZZY_THRESHOLD",
     "NORMALIZER_VERSION",
+    "EntityComparison",
     "ResolutionCandidate",
     "ResolutionDecision",
     "choose_fuzzy",

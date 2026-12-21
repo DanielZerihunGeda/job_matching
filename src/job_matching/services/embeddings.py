@@ -154,16 +154,14 @@ def embedding_input(call: Stage, settings: EmbeddingSettings, texts: list[str]) 
 
 def embedding_output(call: Stage, vectors: list[list[float]]) -> None:
     if call.capturing:
-        call.output(
-            [
-                {
-                    "sha256": hashlib.sha256(
-                        json.dumps(vector, separators=(",", ":")).encode()
-                    ).hexdigest(),
-                    "norm": hypot(*vector),
-                }
-                for vector in vectors
-            ]
+        call.output_rows(
+            {
+                "sha256": hashlib.sha256(
+                    json.dumps(vector, separators=(",", ":")).encode()
+                ).hexdigest(),
+                "norm": hypot(*vector),
+            }
+            for vector in vectors
         )
 
 

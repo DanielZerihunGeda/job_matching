@@ -36,6 +36,15 @@ def retry_delay(job_key: str, attempt: int, base: float, maximum: float) -> floa
     return min(maximum, exponential * (0.75 + jitter * 0.5))
 
 
+def _finish_attempt(attempt: Stage, event: dict[str, object], started: float) -> None:
+    event["durationMs"] = round((time.perf_counter() - started) * 1000, 3)
+    attempt.outcome(
+        str(event.get("outcome", "error")),
+        str(event["errorCode"]) if "errorCode" in event else None,
+    )
+    logger.info(safe_event(event))
+
+
 class ParsingWorker:
     def __init__(
         self,
@@ -244,12 +253,7 @@ class ParsingWorker:
             heartbeat.cancel()
             with suppress(asyncio.CancelledError):
                 await heartbeat
-            event["durationMs"] = round((time.perf_counter() - started) * 1000, 3)
-            attempt.outcome(
-                str(event.get("outcome", "error")),
-                str(event["errorCode"]) if "errorCode" in event else None,
-            )
-            logger.info(safe_event(event))
+            _finish_attempt(attempt, event, started)
 
     async def _fail(
         self, claim: ClaimedJob, exc: IngestionError, event: dict[str, object]
@@ -484,12 +488,7 @@ class GraphProjectorWorker:
             heartbeat.cancel()
             with suppress(asyncio.CancelledError):
                 await heartbeat
-            event["durationMs"] = round((time.perf_counter() - started) * 1000, 3)
-            attempt.outcome(
-                str(event.get("outcome", "error")),
-                str(event["errorCode"]) if "errorCode" in event else None,
-            )
-            logger.info(safe_event(event))
+            _finish_attempt(attempt, event, started)
 
     async def _heartbeat(self, claim) -> None:
         while True:

@@ -1,6 +1,6 @@
 """Process tracing and the vendor-neutral pipeline stage API."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -10,19 +10,43 @@ from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
+from opentelemetry.sdk.trace import ReadableSpan, SpanLimits, TracerProvider
+from opentelemetry.sdk.trace.export import (
+    BatchSpanProcessor,
+    SpanExporter,
+    SpanExportResult,
+)
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from job_matching.core.config import Settings
 
 from . import adapter
-from .http import http_attributes
+from .privacy import MAX_BYTES, Privacy
 from .privacy import DocumentText as DocumentText
-from .privacy import Privacy
 
 _active = ContextVar["Tracing | None"]("tracing", default=None)
+
+
+class _GuardedExporter(SpanExporter):
+    """Count dropped batches without logging arbitrary transport exceptions."""
+
+    def __init__(self, exporter: SpanExporter):
+        self.exporter = exporter
+
+    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        try:
+            result = self.exporter.export(spans)
+        except Exception:
+            result = SpanExportResult.FAILURE
+        if result == SpanExportResult.FAILURE:
+            from job_matching.observability import metrics
+
+            metrics.increment("trace_export_failures_total")
+        return result
+
+    def shutdown(self) -> None:
+        self.exporter.shutdown()
 
 
 class PipelineProcessor(BatchSpanProcessor):
@@ -34,10 +58,8 @@ class PipelineProcessor(BatchSpanProcessor):
         self.submit(span, current.attributes if current else {})
 
     def submit(self, span: ReadableSpan, metadata: dict[str, str]) -> None:
-        http = span.kind in (trace.SpanKind.CLIENT, trace.SpanKind.SERVER)
-        if http or metadata:
-            # Auto-instrumentation can include query strings and exception messages.
-            attributes = http_attributes(span) if http else dict(span.attributes or {})
+        if metadata:
+            attributes = dict(span.attributes or {})
             attributes.update(metadata)
             span = ReadableSpan(
                 name=span.name,
@@ -66,6 +88,9 @@ class Tracing:
         self.settings = settings
         config = settings.observability
         self.provider = TracerProvider(
+            span_limits=SpanLimits(
+                max_span_attributes=128 + settings.search.candidate_set_limit
+            ),
             sampler=ParentBased(TraceIdRatioBased(config.trace_sample_ratio)),
             resource=Resource.create(
                 {
@@ -83,7 +108,9 @@ class Tracing:
                 endpoint=endpoint, headers=headers or None, timeout=5
             )
         if exporter:
-            self.provider.add_span_processor(PipelineProcessor(exporter))
+            self.provider.add_span_processor(
+                PipelineProcessor(_GuardedExporter(exporter))
+            )
 
     def __enter__(self) -> Self:
         self.token = _active.set(self)
@@ -95,6 +122,13 @@ class Tracing:
 
 
 _default: Tracing | None = None
+
+
+def pipeline_tracer(scope: str) -> trace.Tracer:
+    runtime = _active.get() or _default
+    return trace.get_tracer(
+        scope, tracer_provider=runtime.provider if runtime else None
+    )
 
 
 def configure_tracing(settings: Settings) -> Tracing:
@@ -142,17 +176,43 @@ class Stage:
             and self._span.is_recording()
         )
 
-    def _payload(self, field: str, value: object) -> None:
+    def _encode(self, field: str, value: object) -> str:
         runtime = _active.get() or _default
-        if runtime and self.capturing:
-            current = _current.get()
-            if current:
-                try:
-                    safe = (runtime.privacy or current.privacy)(value)
-                except Exception:
-                    # Unserializable data must never fall back to an unmasked repr.
-                    safe = "[omitted]"
-                self._span.set_attribute(adapter.OBSERVATION + field, safe)
+        current = _current.get()
+        if runtime and current:
+            try:
+                if runtime.privacy:
+                    return runtime.privacy(value)
+                return current.privacy(value, field.removeprefix("metadata."))
+            except Exception:
+                # Never fall back to the unmasked repr of unserializable input.
+                self._span.set_attribute("payloadOmitted", True)
+        return '"[omitted]"'
+
+    def _payload(self, field: str, value: object) -> None:
+        if self.capturing:
+            self._span.set_attribute(
+                adapter.OBSERVATION + field, self._encode(field, value)
+            )
+
+    def output_rows(self, rows: Iterable[object]) -> None:
+        """Keep whole candidate records together even when the pool exceeds 32 KB."""
+        if not self.capturing:
+            return
+        page: list[str] = []
+        size = 2
+        number = 1
+        for row in rows:
+            encoded = self._encode("output", row)
+            length = len(encoded.encode())
+            if page and size + length + 1 > MAX_BYTES:
+                adapter.output_page(self._span, number, page)
+                number += 1
+                page = []
+                size = 2
+            size += length + int(bool(page))
+            page.append(encoded)
+        adapter.output_page(self._span, number, page)
 
     def outcome(self, value: str, error_code: str | None = None) -> None:
         self._span.set_attribute("outcome", value)
@@ -256,11 +316,7 @@ def trace_id() -> str | None:
 def stage(
     name: str, *, kind: Literal["span", "generation"] = "span", model: str | None = None
 ) -> Generator[Stage]:
-    runtime = _active.get() or _default
-    tracer = trace.get_tracer(
-        "job_matching", tracer_provider=runtime.provider if runtime else None
-    )
-    with tracer.start_as_current_span(
+    with pipeline_tracer("job_matching").start_as_current_span(
         name, record_exception=False, set_status_on_exception=False
     ) as span:
         with trace_scope(span):

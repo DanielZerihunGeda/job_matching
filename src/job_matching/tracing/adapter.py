@@ -48,3 +48,8 @@ def otlp_options(config: ObservabilitySettings) -> tuple[str | None, dict[str, s
 
 def is_trace_key(key: str) -> bool:
     return key.startswith("langfuse.trace.") or key == "langfuse.environment"
+
+
+def output_page(span: trace.Span, number: int, rows: list[str]) -> None:
+    field = "output" if number == 1 else f"metadata.output_page_{number}"
+    span.set_attribute(OBSERVATION + field, "[" + ",".join(rows) + "]")

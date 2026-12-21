@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -170,28 +171,36 @@ class OpenAIStructuredOutputClient:
                 "temperature": 0,
                 "max_completion_tokens": self.settings.max_output_tokens,
             }
-            if span_name != "llm.alias_enrichment":
-                current_stage().input(messages)
-                current_stage().parameters(parameters)
-            response = await client.post(
-                self.settings.endpoint,
-                headers={
-                    "Authorization": f"Bearer {self.settings.api_key.get_secret_value()}"
-                },
-                json={
-                    "model": self.settings.model,
-                    "messages": messages,
-                    **parameters,
-                    "response_format": {
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": schema_name,
-                            "strict": True,
-                            "schema": openai_structured_output_schema(schema),
+            # Pipeline generations enclose validation. Preserve the offline
+            # alias client's transport-only span without capturing its prompt.
+            offline = span_name == "llm.alias_enrichment"
+            with (
+                stage(span_name, model=self.settings.model)
+                if offline
+                else nullcontext(current_stage()) as call
+            ):
+                if not offline:
+                    call.input(messages)
+                    call.parameters(parameters)
+                response = await client.post(
+                    self.settings.endpoint,
+                    headers={
+                        "Authorization": f"Bearer {self.settings.api_key.get_secret_value()}"
+                    },
+                    json={
+                        "model": self.settings.model,
+                        "messages": messages,
+                        **parameters,
+                        "response_format": {
+                            "type": "json_schema",
+                            "json_schema": {
+                                "name": schema_name,
+                                "strict": True,
+                                "schema": openai_structured_output_schema(schema),
+                            },
                         },
                     },
-                },
-            )
+                )
             if response.status_code == 429:
                 raise IngestionError(ErrorCode.LLM_RATE_LIMITED, True)
             if response.status_code >= 500:

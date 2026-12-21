@@ -28,6 +28,7 @@ from job_matching.services.aliases import (
 )
 from job_matching.services.normalization import (
     NORMALIZER_VERSION,
+    EntityComparison,
     ResolutionCandidate,
     ResolutionDecision,
     choose_fuzzy,
@@ -189,7 +190,7 @@ def _exact_decision(record: Any, method: str, value: str) -> ResolutionDecision:
     if not record:
         return ResolutionDecision(None, method, 1.0)
     key = record["entityId"]
-    return ResolutionDecision(key, method, 1.0, ((1.0, value, key),))
+    return ResolutionDecision(key, method, 1.0, (EntityComparison(1.0, value, key),))
 
 
 class CandidateGraphProjector:
@@ -208,7 +209,9 @@ class CandidateGraphProjector:
     ) -> ProjectionResult:
         register_name(profile.candidate.full_name)
         set_trace(
-            projection_version=projection_version, normalizer_version=NORMALIZER_VERSION
+            projection_version=projection_version,
+            normalizer_version=NORMALIZER_VERSION,
+            alias_catalog_version=self.aliases.catalog.catalog_version,
         )
         params = self._base_parameters(profile, snapshot_id, projection_version)
 
@@ -358,8 +361,12 @@ class CandidateGraphProjector:
                                 "score": decision.score,
                                 "threshold": self.settings.fuzzy_threshold,
                                 "compared": [
-                                    {"entityId": key, "value": value, "score": score}
-                                    for score, value, key in decision.comparisons
+                                    {
+                                        "entityId": item.entity_id,
+                                        "value": item.value,
+                                        "score": item.score,
+                                    }
+                                    for item in decision.comparisons
                                 ],
                             }
                         )

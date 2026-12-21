@@ -174,11 +174,11 @@ def test_masking_before_truncation_and_trace_local_names():
             "private",
             "456,",
             "one@",
-            "555",
+            "555-1212",
             "091-",
             "example.org",
             "@ada",
-            "12345",
+            "ID: 12345",
             "github.com",
         )
     )
@@ -230,3 +230,94 @@ def test_synthetic_contacts_never_reach_span_attributes():
     assert len(contacts) >= 8
     for span in spans.get_finished_spans():
         assert all(contact not in str(span.attributes) for contact in contacts)
+
+
+def test_metadata_field_names_and_nested_contact_values_are_private():
+    spans = InMemorySpanExporter()
+    with Tracing(settings(), spans), stage("generation") as call:
+        call.metadata(full_name="Private Alias", telegramId=1245, phone="private")
+        call.output(
+            {
+                "telegram_id": 1245,
+                "email": "a@b.test",
+                "text": "Telegram ID 1245 a@b.test portfolio.example.design/resume",
+            }
+        )
+    attrs = spans.get_finished_spans()[0].attributes
+    assert all(
+        t not in str(attrs)
+        for t in ("Private Alias", "private", "a@b.test", "portfolio.example.design")
+    )
+    payload = json.loads(attrs["langfuse.observation.output"])
+    assert payload["telegram_id"].startswith("[TELEGRAM_")
+    assert payload["telegram_id"] in payload["text"]
+    assert payload["email"] in payload["text"]
+
+
+def test_large_candidate_pool_preserves_every_row_under_the_per_value_cap():
+    spans = InMemorySpanExporter()
+    with Tracing(settings(), spans), stage("matching.score") as call:
+        call.output_rows(
+            {"rank": i, "email": "test@example.org", "detail": "a" * 150}
+            for i in range(500)
+        )
+    attrs = spans.get_finished_spans()[0].attributes
+    pages = [
+        v
+        for k, v in attrs.items()
+        if k == "langfuse.observation.output"
+        or k.startswith("langfuse.observation.metadata.output_page_")
+    ]
+    assert all(len(v.encode()) <= 32768 and "test@example.org" not in v for v in pages)
+    assert [row["rank"] for page in pages for row in json.loads(page)] == list(
+        range(500)
+    )
+
+
+def test_contacts_with_punctuation_and_nonbreaking_spaces():
+    spans = InMemorySpanExporter()
+    with Tracing(settings(), spans), stage("contacts") as call:
+        call.input(
+            {
+                "url": "https://ada.design/work",
+                "text": "https://ada.design/work. ada.design/work phone-091-234-5678 +251 911 23 45 67 Telegram ID (12345)",
+            }
+        )
+    data = json.loads(
+        spans.get_finished_spans()[0].attributes["langfuse.observation.input"]
+    )
+    assert data["url"] + "." in data["text"]
+    assert data["text"].count("[PHONE_") == 2
+    assert "[TELEGRAM_" in data["text"] and "ada.design" not in data["text"]
+
+
+def test_long_dotted_document_keeps_its_prefix_and_digest():
+    import hashlib
+
+    from job_matching.tracing import DocumentText
+
+    original = "A." * 100_000
+    spans = InMemorySpanExporter()
+    with Tracing(settings(), spans), stage("extract") as call:
+        call.output(DocumentText(original))
+    text = json.loads(
+        spans.get_finished_spans()[0].attributes["langfuse.observation.output"]
+    )
+    assert text.startswith("A." * 1000 + "…[truncated 2000 of 200000 chars")
+    assert hashlib.sha256(original.encode()).hexdigest() in text
+
+
+def test_export_failure_does_not_log_exception_content(caplog):
+    from job_matching.observability import metrics
+
+    before = metrics.render("test")
+
+    class Unavailable(InMemorySpanExporter):
+        def export(self, spans):
+            raise TimeoutError("sensitive-provider-detail")
+
+    with Tracing(settings(), Unavailable()), stage("safe"):
+        pass
+    assert "sensitive-provider-detail" not in caplog.text
+    assert "test_trace_export_failures_total" in metrics.render("test")
+    assert before != metrics.render("test")

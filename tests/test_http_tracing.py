@@ -3,6 +3,7 @@ import json
 
 import httpx
 from fastapi import Request
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind
 
@@ -21,10 +22,9 @@ async def test_request_context_and_client_privacy(capsys):
     spans = InMemorySpanExporter()
     server = await asyncio.start_server(respond, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
-    from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-
-    HTTPXClientInstrumentor().uninstrument()
-    with Tracing(settings(), spans):
+    raw = InMemorySpanExporter()
+    with Tracing(settings(), spans) as tracing:
+        tracing.provider.add_span_processor(SimpleSpanProcessor(raw))
         app = create_app(settings())
 
         @app.get("/probe/{key}")
@@ -55,11 +55,12 @@ async def test_request_context_and_client_privacy(capsys):
             await client.post("/api/v1/candidate-ingestions")
             await client.post("/api/v1/candidate-matches")
             response = await client.get(
-                "/probe/forbidden",
+                "/probe/forbidden?email=forbidden@example.org",
                 headers={"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"},
             )
-    HTTPXClientInstrumentor().uninstrument()
-    HTTPXClientInstrumentor().instrument()
+    assert len(raw.get_finished_spans()) == 4
+    for span in raw.get_finished_spans():
+        assert "forbidden" not in str(span.attributes)
     events = [
         json.loads(line)
         for line in capsys.readouterr().err.splitlines()
