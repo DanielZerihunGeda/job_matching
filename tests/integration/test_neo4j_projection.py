@@ -215,9 +215,11 @@ async def test_alias_reuse_repeatable_search_and_no_search_writes() -> None:
         assert alias_properties.records[0]["aliases"] == ["JS"]
         assert alias_properties.records[0]["normalizedAliases"] == ["js"]
 
-        novel_canonical = f"Quantum Flux {uuid4().hex[:8]}"
+        suffix = uuid4().hex
+        novel_canonical = f"Quantum Flux {suffix}"
+        observations = [f"QFlux {suffix}", f"QuantumFlux SDK {suffix}"]
         novel_key = "skill:" + novel_canonical.lower().replace(" ", "-")
-        for observed in ("QFlux", "QuantumFlux SDK"):
+        for observed in observations:
             payload = minimal_payload()
             payload["skills"][0].update(
                 {
@@ -243,8 +245,8 @@ async def test_alias_reuse_repeatable_search_and_no_search_writes() -> None:
             {"key": novel_key},
         )
         assert novel.records[0]["count"] == 1
-        assert novel.records[0]["aliases"] == ["QFlux", "QuantumFlux SDK"]
-        assert novel.records[0]["normalizedAliases"] == ["qflux", "quantumflux sdk"]
+        assert novel.records[0]["aliases"] == observations
+        assert novel.records[0]["normalizedAliases"] == [value.lower() for value in observations]
 
         raw = RawSearchIntent.model_validate(
             {

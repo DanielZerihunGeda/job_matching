@@ -25,7 +25,13 @@ def _manifest() -> dict[str, object]:
 def test_fixture_manifest_matches_committed_artifacts() -> None:
     artifacts = _manifest()["artifacts"]
     assert isinstance(artifacts, list)
-    assert len(artifacts) == 13
+    documents = {
+        str(path.relative_to(FIXTURES))
+        for path in FIXTURES.glob("*/*")
+        if path.suffix in {".pdf", ".docx"}
+    }
+    assert len(artifacts) == len(documents) == 12
+    assert {artifact["path"] for artifact in artifacts} == documents
     for artifact in artifacts:
         path = FIXTURES / artifact["path"]
         body = path.read_bytes()

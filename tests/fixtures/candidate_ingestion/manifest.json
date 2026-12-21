@@ -135,7 +135,7 @@
       "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
     },
     {
-      "bytes": 3576,
+      "bytes": 38483,
       "class": "valid",
       "expectedProfile": {
         "candidateFullName": "Alexander Kitchen Sink",
@@ -148,59 +148,8 @@
         "minimumSkills": 25
       },
       "expectedTerminalState": "SUCCEEDED",
-      "path": "valid/kitchen-sink.pdf",
-      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
-    },
-    {
-      "bytes": 3576,
-      "class": "valid",
-      "expectedProfile": {
-        "candidateFullName": "Alexander Kitchen Sink",
-        "minimumCertifications": 4,
-        "minimumLanguages": 2,
-        "minimumLocations": 3,
-        "minimumOrganizations": 4,
-        "minimumProjects": 6,
-        "minimumRoles": 5,
-        "minimumSkills": 25
-      },
-      "expectedTerminalState": "SUCCEEDED",
-      "path": "valid/kitchen-sink.pdf",
-      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
-    },
-    {
-      "bytes": 3576,
-      "class": "valid",
-      "expectedProfile": {
-        "candidateFullName": "Alexander Kitchen Sink",
-        "minimumCertifications": 4,
-        "minimumLanguages": 2,
-        "minimumLocations": 3,
-        "minimumOrganizations": 4,
-        "minimumProjects": 6,
-        "minimumRoles": 5,
-        "minimumSkills": 25
-      },
-      "expectedTerminalState": "SUCCEEDED",
-      "path": "valid/kitchen-sink.pdf",
-      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
-    },
-    {
-      "bytes": 3576,
-      "class": "valid",
-      "expectedProfile": {
-        "candidateFullName": "Alexander Kitchen Sink",
-        "minimumCertifications": 4,
-        "minimumLanguages": 2,
-        "minimumLocations": 3,
-        "minimumOrganizations": 4,
-        "minimumProjects": 6,
-        "minimumRoles": 5,
-        "minimumSkills": 25
-      },
-      "expectedTerminalState": "SUCCEEDED",
-      "path": "valid/kitchen-sink.pdf",
-      "sha256": "38438c2867a053d17a60a7e77316126cddc576da9025bf29e8d578cf30c48c40"
+      "path": "valid/kitchen-sink.docx",
+      "sha256": "2601d560369b7a0a01e51a9c1f24824f00b27a7a39090c4dfda837ff75f00810"
     }
   ],
   "dataClassification": "synthetic-test-data",

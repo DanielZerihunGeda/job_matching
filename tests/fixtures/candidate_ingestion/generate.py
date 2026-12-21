@@ -16,7 +16,7 @@ from importlib.metadata import version
 from pathlib import Path
 from textwrap import wrap
 from typing import Any
-from uuid import uuid5, UUID
+from uuid import UUID, uuid5
 
 import pymupdf
 from docx import Document
@@ -767,7 +767,7 @@ def _build_kitchen_sink_profile() -> dict[str, Any]:
         "projects": projects,
         "skills": skills,
         "languages": languages,
-        "locations": [{"local_id": l["local_id"], "city": l["city"], "region": l["region"], "country_code": l["country_code"]} for l in locations],
+        "locations": [{"local_id": location["local_id"], "city": location["city"], "region": location["region"], "country_code": location["country_code"]} for location in locations],
         "certifications": [
             {k: v for k, v in c.items() if k not in ("credential_id", "issue_date", "expiry_date", "credential_url")}
             for c in certifications
@@ -890,31 +890,33 @@ def generate_comprehensive_kitchen_sink() -> dict[str, Any]:
     _save_pdf(pdf_path, lines, multi_page=True)
     _save_docx(docx_path, lines)
 
-    # Add to manifest
-    artifact = _artifact(
-        pdf_path,
-        {
-            "class": "valid",
-            "expectedTerminalState": "SUCCEEDED",
-            "expectedProfile": {
-                "candidateFullName": "Alexander Kitchen Sink",
-                "minimumRoles": 5,
-                "minimumOrganizations": 4,
-                "minimumProjects": 6,
-                "minimumSkills": 25,
-                "minimumLanguages": 2,
-                "minimumLocations": 3,
-                "minimumCertifications": 4,
-            },
-        },
-    )
-
-    # Update manifest.json
     manifest_path = ROOT / "manifest.json"
     if manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        manifest["artifacts"].append(artifact)
-        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        artifacts = {item["path"]: item for item in manifest["artifacts"]}
+        for path in (pdf_path, docx_path):
+            artifact = _artifact(
+                path,
+                {
+                    "class": "valid",
+                    "expectedTerminalState": "SUCCEEDED",
+                    "expectedProfile": {
+                        "candidateFullName": "Alexander Kitchen Sink",
+                        "minimumRoles": 5,
+                        "minimumOrganizations": 4,
+                        "minimumProjects": 6,
+                        "minimumSkills": 25,
+                        "minimumLanguages": 2,
+                        "minimumLocations": 3,
+                        "minimumCertifications": 4,
+                    },
+                },
+            )
+            artifacts[artifact["path"]] = artifact
+        manifest["artifacts"] = list(artifacts.values())
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
 
     return {
         "profile": profile,
