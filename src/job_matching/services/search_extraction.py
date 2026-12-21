@@ -9,7 +9,12 @@ from pydantic import ValidationError
 from job_matching.core.config import LLMSettings
 from job_matching.domain import ErrorCode, IngestionError
 from job_matching.schemas.matching import RawSearchIntent
-from job_matching.services.parsing import LLMResult, OpenAIStructuredOutputClient
+from job_matching.services.parsing import (
+    LLMResult,
+    OpenAIStructuredOutputClient,
+    record_generation,
+)
+from job_matching.tracing import set_trace, stage
 
 SEARCH_INTENT_SCHEMA_VERSION = "candidate-search-intent-v1"
 
@@ -46,7 +51,11 @@ class HTTPStructuredSearchLLM:
             "property names, index names, candidate scores, or query instructions."
         )
         if validation_categories:
-            prompt += " Correct only these validation categories: " + ", ".join(validation_categories) + "."
+            prompt += (
+                " Correct only these validation categories: "
+                + ", ".join(validation_categories)
+                + "."
+            )
         return await self.client.complete(
             system_prompt=prompt,
             user_text=job_description,
@@ -62,29 +71,49 @@ class SearchIntentExtractionService:
         self.provider = provider
 
     async def extract(self, job_description: str) -> RawSearchIntent:
-        if not job_description or len(job_description) > self.settings.max_trusted_text_characters:
+        if (
+            not job_description
+            or len(job_description) > self.settings.max_trusted_text_characters
+        ):
             raise IngestionError(ErrorCode.DOCUMENT_RESOURCE_LIMIT, False)
         categories: tuple[str, ...] = ()
-        for _attempt in range(self.settings.validation_retries + 1):
-            result = await self.provider.extract(
-                job_description, RawSearchIntent.model_json_schema(), categories
-            )
-            try:
-                intent = RawSearchIntent.model_validate(result.payload)
-                if intent.schema_version != SEARCH_INTENT_SCHEMA_VERSION:
+        for attempt in range(self.settings.validation_retries + 1):
+            with stage(
+                "llm.search_intent", kind="generation", model=self.settings.model
+            ) as call:
+                set_trace(
+                    intent_schema_version=SEARCH_INTENT_SCHEMA_VERSION,
+                    intent_prompt_version=SEARCH_INTENT_SCHEMA_VERSION,
+                    llm_model=self.settings.model,
+                )
+                call.counts(validationAttempt=attempt + 1)
+                result = await self.provider.extract(
+                    job_description, RawSearchIntent.model_json_schema(), categories
+                )
+                try:
+                    intent = RawSearchIntent.model_validate(result.payload)
+                    if intent.schema_version == SEARCH_INTENT_SCHEMA_VERSION:
+                        record_generation(call, result)
+                        call.output(intent)
+                        return intent
                     categories = ("schema_version_mismatch",)
-                    continue
-                return intent
-            except ValidationError as exc:
-                categories = self._safe_categories(exc)
-        raise IngestionError(ErrorCode.LLM_INVALID_OUTPUT, False, ",".join(categories)[:512])
+                except ValidationError as exc:
+                    categories = self._safe_categories(exc)
+                record_generation(call, result, categories)
+        raise IngestionError(
+            ErrorCode.LLM_INVALID_OUTPUT, False, ",".join(categories)[:512]
+        )
 
     @staticmethod
     def _safe_categories(exc: ValidationError) -> tuple[str, ...]:
         return tuple(
             sorted(
                 {
-                    ("_".join(str(part) for part in item.get("loc", ())[:2]) + "_" + str(item["type"]))[:128]
+                    (
+                        "_".join(str(part) for part in item.get("loc", ())[:2])
+                        + "_"
+                        + str(item["type"])
+                    )[:128]
                     for item in exc.errors(include_input=False)
                 }
             )

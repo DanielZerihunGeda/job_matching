@@ -8,6 +8,7 @@ from typing import Any, Final
 from job_matching.db import Neo4jConnector
 from job_matching.domain import ErrorCode, IngestionError
 from job_matching.schemas.matching import PlanSignal, SemanticQuery
+from job_matching.tracing import stage
 
 _DOMAIN_LOOKUPS: Final[dict[str, tuple[str, str, str, str]]] = {
     "skill": ("Skill", "canonicalKey", "name", "normalizedAliases"),
@@ -150,12 +151,15 @@ class CandidateMatchRepository:
                 normalizer_version=NORMALIZER_VERSION,
             )
         label, key_property, name_property, aliases_property = definition
-        result = await self.connector.execute_read(
-            f"CYPHER 25 MATCH (n:{label}) WHERE n.{key_property} IS NOT NULL "
-            f"RETURN DISTINCT n.{key_property} AS canonicalKey,n.{name_property} AS name,"
-            f"coalesce(n.{aliases_property},[]) AS normalizedAliases "
-            "ORDER BY canonicalKey LIMIT 10000"
-        )
+        with stage("neo4j.alias_lookup") as lookup:
+            lookup.input({"type":domain, "observed":observed_value, "canonical":canonical_name})
+            result = await self.connector.execute_read(
+                f"CYPHER 25 MATCH (n:{label}) WHERE n.{key_property} IS NOT NULL "
+                f"RETURN DISTINCT n.{key_property} AS canonicalKey,n.{name_property} AS name,"
+                f"coalesce(n.{aliases_property},[]) AS normalizedAliases "
+                "ORDER BY canonicalKey LIMIT 10000"
+            )
+            lookup.counts(candidates=len(result.records))
         normalized_observed = normalize_text(observed_value)
         normalized_canonical = normalize_text(canonical_name) if canonical_name else None
         candidates: dict[str, tuple[str, float, str]] = {}

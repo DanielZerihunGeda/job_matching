@@ -357,3 +357,171 @@ async def test_projection_trace_shows_fuzzy_comparisons():
         assert "Synthetic Person" not in str(merge.attributes)
     finally:
         await connector.close()
+
+
+@pytest.mark.integration
+async def test_match_trace_includes_rejected_and_limit_cut_candidates():
+    import json
+
+    import httpx
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    from job_matching.main import create_app
+    from job_matching.services.embeddings import OpenAICompatibleEmbeddingProvider
+    from job_matching.services.search_extraction import (
+        HTTPStructuredSearchLLM,
+        SearchIntentExtractionService,
+    )
+    from job_matching.tracing import Tracing
+    from tests.test_candidate_matching import raw_intent, text_requirement
+    from tests.test_tracing import settings
+
+    graph = Neo4jSettings(
+        uri=URI,
+        username=os.getenv("TEST_NEO4J_USERNAME", "neo4j"),
+        password=os.getenv("TEST_NEO4J_PASSWORD", ""),
+        database=os.getenv("TEST_NEO4J_DATABASE", "neo4j"),
+    )
+    connector = Neo4jConnector(graph, environment="testing")
+    await connector.start()
+    try:
+        await CandidateGraphSchema(connector, 1536).apply()
+        skill = "GraphSkill" + uuid4().hex[:16]
+        ids = [str(uuid4()) for _ in range(3)]
+        await connector.execute_write(
+            "CYPHER 25 CREATE (s:Skill {name:$skill,normalizedName:toLower($skill),canonicalKey:$skill,skillId:$skill}) "
+            "WITH s UNWIND $ids AS id CREATE (c:Candidate {candidateId:id}) "
+            "FOREACH (_ IN CASE WHEN id<>$excluded THEN [1] ELSE [] END | CREATE (c)-[:HAS_SKILL]->(s))",
+            {"ids": ids, "excluded": ids[-1], "skill": skill},
+        )
+        hashes = []
+        for capture, weight in [(True, 4), (False, 4), (True, 5)]:
+            config = settings(capture)
+            config.llm.endpoint = "https://provider.test/chat"
+            config.embedding.endpoint = "https://provider.test/embeddings"
+            config.embedding.dimensions = 1536
+            requested = text_requirement("skill", skill)
+            requested["requestedWeight"] = weight
+            intent = raw_intent(
+                [
+                    requested,
+                    text_requirement(
+                        "skill", "ZZZ unknown mandatory requirement", "mandatory"
+                    ),
+                ],
+                [
+                    {
+                        "requirementType": "role_meaning",
+                        "query": "engineering",
+                        "sourceText": "engineering",
+                        "strength": "preferred",
+                        "extractionConfidence": 1,
+                    }
+                ],
+            )
+            replies = iter([{}, intent.model_dump(mode="json", by_alias=True)])
+
+            def provider(request, replies=replies):
+                if request.url.path == "/chat":
+                    return httpx.Response(
+                        200,
+                        json={
+                            "choices": [
+                                {"message": {"content": json.dumps(next(replies))}}
+                            ],
+                            "usage": {"prompt_tokens": 23},
+                        },
+                    )
+                return httpx.Response(
+                    200, json={"data": [{"index": 0, "embedding": [0.54321] * 1536}]}
+                )
+
+            spans = InMemorySpanExporter()
+            with Tracing(config, spans):
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(provider)
+                ) as client:
+                    service = CandidateMatchingService(
+                        SearchIntentExtractionService(
+                            config.llm, HTTPStructuredSearchLLM(config.llm, client)
+                        ),
+                        SearchIntentResolver(get_default_alias_resolver()),
+                        CandidateMatchRepository(connector, candidate_set_limit=10000),
+                        OpenAICompatibleEmbeddingProvider(config.embedding, client),
+                        config.embedding,
+                    )
+                    app = create_app(config, candidate_matching_service=service)
+                    async with httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app), base_url="http://test"
+                    ) as api:
+                        response = await api.post(
+                            "/api/v1/candidate-matches",
+                            headers={
+                                "Authorization": f"Bearer {config.service_credential.get_secret_value()}"
+                            },
+                            json={
+                                "jobDescription": "private@example.org "
+                                + "engineering " * 500,
+                                "scoreThreshold": 0.7,
+                                "resultLimit": 1,
+                            },
+                        )
+                        assert response.status_code == 200, response.text
+                        assert len(response.json()["matches"]) == 1
+            finished = spans.get_finished_spans()
+            attrs = {s.name: s.attributes for s in finished}
+            assert {
+                "matching.alias_resolution",
+                "neo4j.alias_lookup",
+                "matching.compile_plan",
+                "neo4j.eligible_candidates",
+                "neo4j.candidate_facts",
+                "embedding.query",
+                "matching.semantic",
+                "neo4j.vector_search",
+                "matching.score",
+            } <= attrs.keys()
+            assert len([s for s in finished if s.name == "llm.search_intent"]) == 2
+            assert len({s.context.trace_id for s in finished}) == 1
+            hashes.append(
+                attrs["POST /api/v1/candidate-matches"][
+                    "langfuse.trace.metadata.scoring_weights_hash"
+                ]
+            )
+            assert "private@example.org" not in str(attrs) and "0.54321" not in str(
+                attrs
+            )
+            assert attrs["matching.score"]["returnedMatchCount"] == 1
+            if capture:
+                assert (
+                    "truncated 2000"
+                    in attrs["llm.search_intent"]["langfuse.observation.input"]
+                )
+                assert attrs["llm.search_intent"]["gen_ai.usage.input_tokens"] == 23
+                assert (
+                    "sha256" in attrs["embedding.query"]["langfuse.observation.output"]
+                )
+                plan = json.loads(
+                    attrs["matching.compile_plan"]["langfuse.observation.output"]
+                )
+                assert plan["provisional"] and plan["unresolved_mandatory_requirements"]
+                scores = json.loads(
+                    attrs["matching.score"]["langfuse.observation.output"]
+                )
+                assert [s["rank"] for s in scores if s["qualifying"]] == [1, 2]
+                assert scores[1]["cut_by_limit"]
+                rejected = next(s for s in scores if s["candidate_id"] == ids[-1])
+                assert (
+                    not rejected["qualifying"] and rejected["signals"][0]["score"] == 0
+                )
+                assert rejected["signals"][0]["weight"] == weight
+            else:
+                assert all(
+                    "langfuse.observation." + k not in str(attrs)
+                    for k in ("input", "output", "metadata")
+                )
+        assert hashes[0] == hashes[1] != hashes[2]
+    finally:
+        await connector.close()
