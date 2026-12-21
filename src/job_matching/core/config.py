@@ -267,6 +267,7 @@ class ObservabilitySettings(BaseSettings):
     capture_payloads: bool = False
     redaction_key: SecretStr = SecretStr("")
     langfuse_host: str = Field("", validation_alias="LANGFUSE_HOST")
+    langfuse_base_url: str = Field("", validation_alias="LANGFUSE_BASE_URL")
     langfuse_public_key: SecretStr = Field(
         SecretStr(""), validation_alias="LANGFUSE_PUBLIC_KEY"
     )
@@ -290,6 +291,7 @@ class ObservabilitySettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_exporter(self) -> ObservabilitySettings:
+        self.langfuse_host = self.langfuse_host.strip() or self.langfuse_base_url.strip()
         if self.capture_payloads and not self.redaction_key.get_secret_value().strip():
             raise ValueError(
                 "OBSERVABILITY_REDACTION_KEY is required for payload capture"

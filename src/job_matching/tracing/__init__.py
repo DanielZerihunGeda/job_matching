@@ -296,7 +296,7 @@ def worker_stage(
         record_exception=False,
         set_status_on_exception=False,
     ):
-        with stage(name) as call:
+        with stage(name, kind="chain") as call:
             set_trace("candidate-ingestion", jobId=job_id)
             call.counts(attemptNumber=attempt)
             trace.get_current_span().set_attribute("workerRole", role)
@@ -314,7 +314,10 @@ def trace_id() -> str | None:
 
 @contextmanager
 def stage(
-    name: str, *, kind: Literal["span", "generation"] = "span", model: str | None = None
+    name: str,
+    *,
+    kind: Literal["span", "generation", "retriever", "chain"] = "span",
+    model: str | None = None,
 ) -> Generator[Stage]:
     with pipeline_tracer("job_matching").start_as_current_span(
         name, record_exception=False, set_status_on_exception=False

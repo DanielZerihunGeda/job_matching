@@ -244,12 +244,13 @@ class CandidateGraphProjector:
                 return ProjectionResult(counts, fuzzy_reused, fuzzy_created)
 
         try:
-            with stage("neo4j.project") as projection:
+            with stage("neo4j.project", kind="chain") as projection:
                 async with self.connector.session(access_mode="WRITE") as session:
                     projected = await session.execute_write(transaction)
                     projection.counts(
                         created=projected.fuzzy_created, reused=projected.fuzzy_reused
                     )
+                    projection.output(projected.counts)
                     return projected
         except IngestionError:
             raise
@@ -329,7 +330,7 @@ class CandidateGraphProjector:
             ("locations", "Location", "locationId"),
         ):
             for row in params[collection]:
-                with stage("neo4j.entity_resolution") as resolution:
+                with stage("neo4j.entity_resolution", kind="retriever") as resolution:
                     observed = row.get("sourceValue", row.get("name"))
                     resolution.input(
                         {

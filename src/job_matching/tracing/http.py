@@ -26,7 +26,7 @@ class _HTTPSpan(trace.Span):
         self.kind = kind
 
     def set_attribute(self, key, value):
-        if key in _HTTP_FIELDS or adapter.is_trace_key(key):
+        if key in _HTTP_FIELDS or adapter.is_pipeline_key(key):
             self.span.set_attribute(key, value)
         elif self.kind == trace.SpanKind.CLIENT and key in {"url.full", "http.url"}:
             url = urlsplit(str(value))

@@ -89,6 +89,25 @@ def test_export_configuration(monkeypatch):
     assert "private" not in repr(config)
 
 
+def test_langfuse_base_url_works_with_blank_or_missing_host(monkeypatch):
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "https://cloud.example.org")
+    monkeypatch.delenv("LANGFUSE_HOST", raising=False)
+    assert (
+        ObservabilitySettings(_env_file=None).langfuse_host
+        == "https://cloud.example.org"
+    )
+    monkeypatch.setenv("LANGFUSE_HOST", "")
+    assert (
+        ObservabilitySettings(_env_file=None).langfuse_host
+        == "https://cloud.example.org"
+    )
+    monkeypatch.setenv("LANGFUSE_HOST", "https://regional.example.org")
+    assert (
+        ObservabilitySettings(_env_file=None).langfuse_host
+        == "https://regional.example.org"
+    )
+
+
 def test_parent_sampling_and_export_failure():
     from opentelemetry import trace
     from opentelemetry.trace.propagation.tracecontext import (

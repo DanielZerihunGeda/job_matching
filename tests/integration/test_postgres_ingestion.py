@@ -409,6 +409,19 @@ async def test_traceparent_connects_request_retries_and_projection(
         def output(name):
             return json.loads(by_name[name]["langfuse.observation.output"])
 
+        root_name = "POST /api/v1/candidate-ingestions"
+        assert (
+            json.loads(by_name[root_name]["langfuse.observation.input"])["size"] == 3576
+        )
+        assert (
+            output(root_name)["jobId"]
+            == by_name[root_name]["langfuse.trace.metadata.jobId"]
+        )
+        assert output(root_name)["status"] == "QUEUED"
+        assert json.loads(generations[1]["langfuse.observation.output"]) == {}
+        assert output("graph.projection")["outcome"] == "success"
+        assert output("ingestion.attempt")["snapshotId"]
+        assert by_name["ingestion.attempt"]["langfuse.observation.type"] == "chain"
         assert output("upload.validate")["size"] == 3576
         assert output("clamav.scan")["verdict"] == "clean"
         assert output("postgresql.accept")["documentId"]

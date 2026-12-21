@@ -132,14 +132,14 @@ class CandidateMatchingService:
         resolution_seconds = time.perf_counter() - stage
         stage = time.perf_counter()
         try:
-            with trace_stage("neo4j.eligible_candidates") as eligible:
+            with trace_stage("neo4j.eligible_candidates", kind="retriever") as eligible:
                 eligible.input(plan.hard_constraints)
                 candidate_ids = await self.repository.eligible_candidate_ids(
                     plan.hard_constraints
                 )
                 eligible.counts(candidatePoolSize=len(candidate_ids))
                 eligible.output_rows(candidate_ids)
-            with trace_stage("neo4j.candidate_facts") as retrieval:
+            with trace_stage("neo4j.candidate_facts", kind="retriever") as retrieval:
                 retrieval.input(candidate_ids)
                 facts = await self.repository.candidate_facts(candidate_ids)
                 retrieval.counts(candidateCount=len(facts))
@@ -158,7 +158,7 @@ class CandidateMatchingService:
             ) from exc
         retrieval_seconds = time.perf_counter() - stage
         stage = time.perf_counter()
-        with trace_stage("matching.semantic") as search:
+        with trace_stage("matching.semantic", kind="chain") as search:
             search.counts(
                 candidatePoolSize=len(candidate_ids),
                 queryCount=len(plan.semantic_queries),
@@ -281,7 +281,7 @@ class CandidateMatchingService:
             ann_top_k=None if exact else top_k,
         )
         for query, embedding in zip(plan.semantic_queries, embeddings, strict=True):
-            with trace_stage("neo4j.vector_search") as vector_search:
+            with trace_stage("neo4j.vector_search", kind="retriever") as vector_search:
                 vector_search.input(
                     {
                         "query": query,

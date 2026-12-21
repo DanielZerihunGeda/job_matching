@@ -42,6 +42,13 @@ def _finish_attempt(attempt: Stage, event: dict[str, object], started: float) ->
         str(event.get("outcome", "error")),
         str(event["errorCode"]) if "errorCode" in event else None,
     )
+    attempt.output(
+        {
+            key: event[key]
+            for key in ("stage", "outcome", "errorCode", "snapshotId", "createdCounts")
+            if key in event
+        }
+    )
     logger.info(safe_event(event))
 
 

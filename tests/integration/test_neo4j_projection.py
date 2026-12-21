@@ -495,8 +495,27 @@ async def test_match_trace_includes_rejected_and_limit_cut_candidates():
             assert "private@example.org" not in str(attrs) and "0.54321" not in str(
                 attrs
             )
+            for query in (
+                "neo4j.eligible_candidates",
+                "neo4j.candidate_facts",
+                "neo4j.alias_lookup",
+                "neo4j.vector_search",
+            ):
+                assert attrs[query]["langfuse.observation.type"] == "retriever"
+            assert attrs["matching.semantic"]["langfuse.observation.type"] == "chain"
             assert attrs["matching.score"]["returnedMatchCount"] == 1
             if capture:
+                root = attrs["POST /api/v1/candidate-matches"]
+                request = json.loads(root["langfuse.observation.input"])
+                assert "truncated 2000" in request["jobDescription"]
+                assert request["resultLimit"] == 1 and request["scoreThreshold"] == 0.7
+                result = json.loads(root["langfuse.observation.output"])
+                assert result["provisional"]
+                assert (
+                    result["matches"][0]["candidateId"]
+                    == response.json()["matches"][0]["candidateId"]
+                )
+                assert len(result["matches"]) == 1
                 assert (
                     "truncated 2000"
                     in attrs["llm.search_intent"]["langfuse.observation.input"]

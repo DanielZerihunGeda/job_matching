@@ -35,6 +35,7 @@ from job_matching.schemas import (
 )
 from job_matching.security.auth import ServiceIdentityDep
 from job_matching.services import UploadService
+from job_matching.tracing import current_stage
 
 router = APIRouter(prefix="/candidate-ingestions", tags=["candidate-ingestions"])
 health_router = APIRouter(prefix="/health", tags=["health"])
@@ -58,7 +59,9 @@ async def submit_candidate_ingestion(
         telegram_id=telegram_id, source_message_id=source_message_id
     )
     service = UploadService(request.app.state.settings, repository, scanner)
-    return await service.submit(
+    root = current_stage()
+    root.input({"size": document.size})
+    accepted = await service.submit(
         caller_id=identity.caller_id,
         metadata=metadata,
         idempotency_key=idempotency_key,
@@ -67,6 +70,8 @@ async def submit_candidate_ingestion(
         request_id=request.state.request_id,
         trace_id=request.state.trace_id,
     )
+    root.output({"jobId": accepted.job_id, "status": accepted.status})
+    return accepted
 
 
 @router.get("/{job_id}", response_model=IngestionStatus)

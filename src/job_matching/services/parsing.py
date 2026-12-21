@@ -245,6 +245,7 @@ def record_generation(
         raw_response=result.payload, provider_request_id=result.provider_request_id
     )
     if errors:
+        call.output(result.payload)
         call.metadata(validation_errors=errors)
         call.outcome("invalid", "LLM_INVALID_OUTPUT")
 

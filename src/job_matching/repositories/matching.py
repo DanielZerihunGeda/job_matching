@@ -151,7 +151,7 @@ class CandidateMatchRepository:
                 normalizer_version=NORMALIZER_VERSION,
             )
         label, key_property, name_property, aliases_property = definition
-        with stage("neo4j.alias_lookup") as lookup:
+        with stage("neo4j.alias_lookup", kind="retriever") as lookup:
             lookup.input({"type":domain, "observed":observed_value, "canonical":canonical_name})
             result = await self.connector.execute_read(
                 f"CYPHER 25 MATCH (n:{label}) WHERE n.{key_property} IS NOT NULL "
