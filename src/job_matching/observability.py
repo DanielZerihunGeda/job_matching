@@ -14,21 +14,14 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from job_matching.core.config import Settings
+from job_matching.tracing import configure_tracing
 
 logger = logging.getLogger("job_matching")
 audit_logger = logging.getLogger("job_matching.security_audit")
-tracer = trace.get_tracer("job_matching.candidate_ingestion")
-_tracing_configured = False
-
 _SAFE_FIELDS = frozenset(
     {
         "timestamp",
@@ -117,31 +110,6 @@ def configure_logging() -> None:
     audit_logger.addHandler(audit_handler)
     audit_logger.setLevel(logging.INFO)
     audit_logger.propagate = False
-
-
-def configure_tracing(settings: Settings) -> None:
-    """Configure one safe process tracer; span callers add allowlisted metadata only."""
-
-    global tracer, _tracing_configured
-    if _tracing_configured:
-        return
-    provider = TracerProvider(
-        resource=Resource.create(
-            {
-                "service.name": "job-matching",
-                "service.version": settings.version,
-                "deployment.environment": settings.environment,
-                "deployment.region": settings.observability.region,
-                "service.instance.id": settings.observability.instance_id,
-            }
-        )
-    )
-    if settings.observability.trace_exporter == "otlp":
-        exporter = OTLPSpanExporter(endpoint=settings.observability.trace_otlp_endpoint)
-        provider.add_span_processor(BatchSpanProcessor(exporter))
-    trace.set_tracer_provider(provider)
-    tracer = trace.get_tracer("job_matching.candidate_ingestion")
-    _tracing_configured = True
 
 
 class _JsonFormatter(logging.Formatter):
@@ -333,5 +301,4 @@ __all__ = [
     "metrics",
     "pseudonymous_candidate",
     "safe_event",
-    "tracer",
 ]
