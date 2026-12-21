@@ -50,6 +50,7 @@ class OutboxClaim:
     lease_version: int
     request_id: str
     trace_id: str
+    traceparent: str | None = None
 
 
 class PostgresProcessingRepository:
@@ -438,7 +439,7 @@ class PostgresProcessingRepository:
             rows = await connection.fetch(
                 "WITH eligible AS (SELECT outbox_id FROM candidate_ingestion.graph_outbox WHERE (state IN('PENDING','LEASED') OR (state='FAILED' AND retryable=true)) AND available_at<=clock_timestamp() AND (lease_owner IS NULL OR lease_expires_at<=clock_timestamp()) ORDER BY available_at,created_at FOR UPDATE SKIP LOCKED LIMIT $1),"
                 "claimed AS (UPDATE candidate_ingestion.graph_outbox o SET state='LEASED',lease_owner=$2,lease_heartbeat_at=clock_timestamp(),lease_expires_at=clock_timestamp()+($3*interval '1 second'),lease_version=lease_version+1,attempt_count=attempt_count+1,updated_at=clock_timestamp() FROM eligible WHERE o.outbox_id=eligible.outbox_id RETURNING o.*) "
-                "SELECT c.*,j.request_id,j.trace_id,j.attempt_count AS job_attempt_count FROM claimed c JOIN candidate_ingestion.jobs j USING(job_id)",
+                "SELECT c.*,j.request_id,j.trace_id,j.traceparent,j.attempt_count AS job_attempt_count FROM claimed c JOIN candidate_ingestion.jobs j USING(job_id)",
                 batch_size,
                 owner,
                 lease_seconds,
@@ -455,6 +456,7 @@ class PostgresProcessingRepository:
                     row["lease_version"],
                     row["request_id"],
                     row["trace_id"],
+                    row["traceparent"],
                 )
                 for row in rows
             ]

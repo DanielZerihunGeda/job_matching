@@ -270,7 +270,7 @@ class WideEventMiddleware:
             await send(message)
 
         try:
-            with trace_scope():
+            with trace_scope(defer=scope["path"] == "/api/v1/candidate-ingestions"):
                 if scope["method"] == "POST":
                     if scope["path"] == "/api/v1/candidate-ingestions":
                         set_trace("candidate-ingestion")

@@ -12,7 +12,6 @@ from pathlib import Path, PurePath
 from typing import Protocol
 
 from fastapi import UploadFile
-from opentelemetry import trace
 
 from job_matching.core.config import Settings
 from job_matching.domain import ErrorCode, IngestionError
@@ -24,6 +23,7 @@ from job_matching.repositories import (
 )
 from job_matching.schemas import AcceptedIngestion, SubmissionMetadata
 from job_matching.security.clamav import ScanResult
+from job_matching.tracing import set_trace, stage
 
 _SAFE_FILENAME = re.compile(r"[^A-Za-z0-9._ -]+")
 _DANGEROUS_INNER_SUFFIXES = {
@@ -66,6 +66,7 @@ class UploadService:
             caller_id, metadata.source_message_id, idempotency_key
         )
         if replay is not None:
+            set_trace(jobId=replay.job_id)
             enrich_event(jobId=str(replay.job_id), outcome="idempotent_replay")
             return replay
         if declared_size is not None and (
@@ -115,10 +116,7 @@ class UploadService:
                 format_name,
                 self.settings.upload.max_bytes,
             )
-            with trace.get_tracer(__name__).start_as_current_span(
-                "clamav.scan"
-            ) as span:
-                span.set_attribute("document.format", format_name)
+            with stage("clamav.scan"):
                 scan = await self.scanner.scan(path)
             if not scan.clean:
                 metrics.increment(
@@ -150,10 +148,9 @@ class UploadService:
                 ),
             )
             try:
-                with trace.get_tracer(__name__).start_as_current_span(
-                    "postgresql.accept"
-                ):
+                with stage("postgresql.accept"):
                     accepted = await self.repository.accept(command)
+                    set_trace(jobId=accepted.job_id)
             except IngestionError:
                 raise
             except Exception as exc:

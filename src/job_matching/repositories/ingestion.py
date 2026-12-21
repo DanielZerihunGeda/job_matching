@@ -13,6 +13,7 @@ import asyncpg
 from job_matching.domain import ErrorCode, JobStage, JobState
 from job_matching.schemas import AcceptedIngestion, IngestionStatus
 from job_matching.schemas.profile import ParsedProfile, SafeParsedProfile
+from job_matching.tracing import traceparent
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,7 @@ class ClaimedJob:
     lease_expires_at: datetime
     request_id: str
     trace_id: str
+    traceparent: str | None = None
 
 
 class IngestionRepository(Protocol):
@@ -115,8 +117,8 @@ class PostgresIngestionRepository:
                     retention_deadline,
                 )
                 await connection.execute(
-                    "INSERT INTO candidate_ingestion.jobs (job_id,document_id,candidate_id,telegram_id,caller_id,source_message_id,idempotency_key,state,stage,request_id,trace_id) "
-                    "VALUES ($1,$2,$3,$4,$5,$6,$7,'QUEUED','ACCEPTANCE',$8,$9)",
+                    "INSERT INTO candidate_ingestion.jobs (job_id,document_id,candidate_id,telegram_id,caller_id,source_message_id,idempotency_key,state,stage,request_id,trace_id,traceparent) "
+                    "VALUES ($1,$2,$3,$4,$5,$6,$7,'QUEUED','ACCEPTANCE',$8,$9,$10)",
                     job_id,
                     document_id,
                     candidate_id,
@@ -126,6 +128,7 @@ class PostgresIngestionRepository:
                     command.idempotency_key,
                     command.request_id,
                     command.trace_id,
+                    traceparent(),
                 )
                 await connection.execute(
                     "INSERT INTO candidate_ingestion.job_status_events(job_id,from_state,to_state,stage,attempt_number) VALUES($1,NULL,'QUEUED','ACCEPTANCE',0)",
@@ -217,6 +220,7 @@ class PostgresIngestionRepository:
                         lease_expires_at=row["lease_expires_at"],
                         request_id=row["request_id"],
                         trace_id=row["trace_id"],
+                        traceparent=row["traceparent"],
                     )
                 )
         return claims

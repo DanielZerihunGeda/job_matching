@@ -200,9 +200,7 @@ async def test_parsed_snapshot_stores_role_and_project_embeddings_atomically(
     postgres: PostgresConnector,
 ) -> None:
     jobs = PostgresIngestionRepository(postgres.pool)
-    processing = PostgresProcessingRepository(
-        postgres.pool, embedding_dimensions=2
-    )
+    processing = PostgresProcessingRepository(postgres.pool, embedding_dimensions=2)
     await jobs.accept(command())
     extraction_claim = (await jobs.claim_jobs("worker-a", 1, 120))[0]
     assert await processing.save_extraction(
@@ -263,3 +261,187 @@ async def test_parsed_snapshot_stores_role_and_project_embeddings_atomically(
         )
         == 1
     )
+
+
+@pytest.mark.integration
+async def test_traceparent_connects_request_retries_and_projection(
+    postgres, tmp_path, capsys
+):
+    import json
+
+    import httpx
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    from job_matching.main import create_app
+    from job_matching.services.embeddings import (
+        EmbeddingEnrichmentService,
+        OpenAICompatibleEmbeddingProvider,
+    )
+    from job_matching.services.parsing import (
+        HTTPStructuredResumeLLM,
+        ResumeParsingService,
+    )
+    from job_matching.services.projection import ProjectionResult
+    from job_matching.tracing import Tracing
+    from job_matching.workers import GraphProjectorWorker, ParsingWorker
+    from tests.test_tracing import settings
+    from tests.test_upload_api import FakeScanner
+
+    config = settings()
+    config.upload.temp_directory = tmp_path
+    config.embedding.dimensions = 2
+    config.embedding.endpoint = "https://provider.test/embed"
+    config.llm.endpoint = "https://provider.test/chat"
+    jobs = PostgresIngestionRepository(postgres.pool)
+    processing = PostgresProcessingRepository(postgres.pool, embedding_dimensions=2)
+    payload = minimal_payload()
+    payload["roles"][0]["description"] = "Synthetic Person led the team"
+    replies = iter([None, {}, payload])
+
+    def provider(request):
+        if request.url.path == "/embed":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"index": i, "embedding": [0.12345, 0.6789]} for i in range(2)
+                    ],
+                    "usage": {"prompt_tokens": 7},
+                },
+            )
+        reply = next(replies)
+        if reply is None:
+            return httpx.Response(503)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(reply)}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+            },
+            headers={"x-request-id": "req-test"},
+        )
+
+    class Graph:
+        async def project(self, *args, **kwargs):
+            return ProjectionResult({}, 0, 0)
+
+    spans = InMemorySpanExporter()
+    with Tracing(config, spans):
+        app = create_app(config, ingestion_repository=jobs, clamav_client=FakeScanner())
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/candidate-ingestions",
+                headers={
+                    "Authorization": f"Bearer {config.service_credential.get_secret_value()}",
+                    "Idempotency-Key": "delivery",
+                },
+                data={"telegramId": "123456789", "sourceMessageId": "test-message"},
+                files={
+                    "document": (
+                        "Never Record.pdf",
+                        Path(
+                            "tests/fixtures/candidate_ingestion/valid/kitchen-sink.pdf"
+                        ).read_bytes(),
+                        "application/pdf",
+                    )
+                },
+            )
+            assert response.status_code == 202, response.text
+        async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
+            worker = ParsingWorker(
+                config,
+                jobs,
+                processing,
+                ResumeParsingService(
+                    config.llm, HTTPStructuredResumeLLM(config.llm, client)
+                ),
+                EmbeddingEnrichmentService(
+                    config.embedding,
+                    OpenAICompatibleEmbeddingProvider(config.embedding, client),
+                ),
+                "worker",
+            )
+            assert await worker.run_once() == 1
+            assert await worker.run_once() == 1
+            await postgres.pool.execute(
+                "UPDATE candidate_ingestion.jobs SET available_at=clock_timestamp()"
+            )
+            assert await worker.run_once() == 1
+        assert (
+            await GraphProjectorWorker(config, processing, Graph(), "graph").run_once()
+            == 1
+        )
+    finished = spans.get_finished_spans()
+    root = next(s for s in finished if s.name.startswith("POST"))
+    attempts = [s for s in finished if s.name == "ingestion.attempt"]
+    assert [s.attributes["outcome"] for s in attempts] == [
+        "success",
+        "retry",
+        "success",
+    ]
+    projection = next(s for s in finished if s.name == "graph.projection")
+    assert all(
+        s.parent.span_id == root.context.span_id for s in [*attempts, projection]
+    )
+    assert all(s.context.trace_id == root.context.trace_id for s in finished)
+    assert all(
+        s.attributes["langfuse.trace.metadata.jobId"] == response.json()["jobId"]
+        for s in finished
+    )
+    events = [
+        json.loads(line)
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith("{")
+    ]
+    assert {e["traceId"] for e in events if "traceId" in e} == {
+        format(root.context.trace_id, "032x")
+    }
+    assert (
+        await postgres.pool.fetchval(
+            "SELECT count(*) FROM candidate_ingestion.schema_migrations WHERE version LIKE '0002%'"
+        )
+        == 1
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("parent", [None, "00-" + "1" * 32 + "-" + "2" * 16 + "-00"])
+async def test_legacy_and_unsampled_jobs(postgres, parent):
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    from job_matching.tracing import Tracing
+    from job_matching.workers import ParsingWorker
+    from tests.test_tracing import settings
+
+    jobs = PostgresIngestionRepository(postgres.pool)
+    accepted = await jobs.accept(command())
+    await postgres.pool.execute(
+        "UPDATE candidate_ingestion.jobs SET traceparent=$1", parent
+    )
+    config = settings()
+    spans = InMemorySpanExporter()
+    with Tracing(config, spans):
+        worker = ParsingWorker(
+            config,
+            jobs,
+            PostgresProcessingRepository(postgres.pool),
+            None,
+            None,
+            "worker",
+        )
+        assert await worker.run_once() == 1
+    if parent:
+        assert not spans.get_finished_spans()
+    else:
+        attempt = spans.get_finished_spans()[-1]
+        assert attempt.parent is None
+        assert attempt.attributes["langfuse.trace.metadata.jobId"] == str(
+            accepted.job_id
+        )
+        assert attempt.attributes["outcome"] == "failed"

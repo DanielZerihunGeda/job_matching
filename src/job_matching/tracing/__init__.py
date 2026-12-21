@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from typing import Literal, Self
 
 from opentelemetry import trace
+from opentelemetry.context import Context
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from job_matching.core.config import Settings
 
@@ -26,11 +28,17 @@ _active = ContextVar["Tracing | None"]("tracing", default=None)
 class PipelineProcessor(BatchSpanProcessor):
     def on_end(self, span: ReadableSpan) -> None:
         current = _current.get()
-        if span.kind in (trace.SpanKind.CLIENT, trace.SpanKind.SERVER):
+        if current and current.pending is not None:
+            current.pending.append((self, span))
+            return
+        self.submit(span, current.attributes if current else {})
+
+    def submit(self, span: ReadableSpan, metadata: dict[str, str]) -> None:
+        http = span.kind in (trace.SpanKind.CLIENT, trace.SpanKind.SERVER)
+        if http or metadata:
             # Auto-instrumentation can include query strings and exception messages.
-            attributes = http_attributes(span)
-            if current:
-                attributes.update(current.attributes)
+            attributes = http_attributes(span) if http else dict(span.attributes or {})
+            attributes.update(metadata)
             span = ReadableSpan(
                 name=span.name,
                 context=span.context,
@@ -104,6 +112,7 @@ class Trace:
     root: trace.Span
     attributes: dict[str, str]
     privacy: Privacy
+    pending: list[tuple[PipelineProcessor, ReadableSpan]] | None = None
 
 
 _current = ContextVar[Trace | None]("pipeline_trace", default=None)
@@ -140,6 +149,12 @@ class Stage:
                     safe = "[omitted]"
                 self._span.set_attribute(adapter.OBSERVATION + field, safe)
 
+    def outcome(self, value: str, error_code: str | None = None) -> None:
+        self._span.set_attribute("outcome", value)
+        if error_code:
+            self._span.set_attribute("errorCode", error_code)
+            self._span.set_status(trace.StatusCode.ERROR)
+
     def counts(self, **counts: int) -> None:
         self._span.set_attributes(counts)
 
@@ -161,7 +176,9 @@ class Stage:
 
 
 @contextmanager
-def trace_scope(span: trace.Span | None = None) -> Generator[None]:
+def trace_scope(
+    span: trace.Span | None = None, *, defer: bool = False
+) -> Generator[None]:
     span = span or trace.get_current_span()
     current = _current.get()
     if current:
@@ -177,14 +194,48 @@ def trace_scope(span: trace.Span | None = None) -> Generator[None]:
         if runtime
         else b""
     )
-    token = _current.set(
-        Trace(span, attrs, Privacy(key, span.get_span_context().trace_id))
+    # Only the short upload path needs to wait for its database-assigned job ID.
+    scope = Trace(
+        span,
+        attrs,
+        Privacy(key, span.get_span_context().trace_id),
+        [] if defer else None,
     )
+    token = _current.set(scope)
     span.set_attributes(attrs)
     try:
         yield
     finally:
         _current.reset(token)
+        for processor, finished in scope.pending or ():
+            processor.submit(finished, attrs)
+
+
+def traceparent() -> str | None:
+    current = _current.get()
+    parent = trace.set_span_in_context(current.root) if current else None
+    carrier: dict[str, str] = {}
+    TraceContextTextMapPropagator().inject(carrier, context=parent)
+    return carrier.get("traceparent")
+
+
+@contextmanager
+def worker_stage(
+    name: str, parent: str | None, job_id: str, role: str, attempt: int
+) -> Generator[Stage]:
+    context = TraceContextTextMapPropagator().extract(
+        {"traceparent": parent or ""}, context=Context()
+    )
+    with trace.use_span(
+        trace.get_current_span(context),
+        record_exception=False,
+        set_status_on_exception=False,
+    ):
+        with stage(name) as call:
+            set_trace("candidate-ingestion", jobId=job_id)
+            call.counts(attemptNumber=attempt)
+            trace.get_current_span().set_attribute("workerRole", role)
+            yield call
 
 
 def trace_id() -> str | None:
@@ -207,7 +258,6 @@ def stage(
             adapter.observation(span, kind, model)
             try:
                 yield Stage(span)
-                span.set_status(trace.StatusCode.OK)
             except BaseException:
                 span.set_status(trace.StatusCode.ERROR)
                 raise

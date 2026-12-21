@@ -7,8 +7,6 @@ import hashlib
 import time
 from contextlib import suppress
 
-from opentelemetry import trace
-
 from job_matching.core.config import Settings
 from job_matching.domain import ErrorCode, IngestionError, JobStage
 from job_matching.observability import audit_logger, logger, metrics, safe_event
@@ -20,6 +18,7 @@ from job_matching.repositories import (
 from job_matching.services import ResumeParsingService, extractor_for
 from job_matching.services.embeddings import EmbeddingEnrichmentService
 from job_matching.services.projection import CandidateGraphProjector
+from job_matching.tracing import Stage, stage, trace_id, worker_stage
 
 
 def retry_delay(job_key: str, attempt: int, base: float, maximum: float) -> float:
@@ -67,7 +66,8 @@ class ParsingWorker:
                 else self._llm_semaphore
             )
             async with self._overall_semaphore, stage_semaphore:
-                await self._handle(claim)
+                with worker_stage("ingestion.attempt", claim.traceparent, str(claim.job_id), "parsing-worker", claim.attempt_number) as attempt:
+                    await self._handle(claim, attempt)
 
         await asyncio.gather(*(bounded(claim) for claim in claims))
         await self._record_operational_metrics()
@@ -78,7 +78,7 @@ class ParsingWorker:
         for name, value in values.items():
             metrics.gauge(name, value, role="parsing-worker")
 
-    async def _handle(self, claim: ClaimedJob) -> None:
+    async def _handle(self, claim: ClaimedJob, attempt: Stage) -> None:
         started = time.perf_counter()
         event = self._attempt_event(claim)
         heartbeat = asyncio.create_task(self._heartbeat(claim))
@@ -93,7 +93,7 @@ class ParsingWorker:
                                 "eventType": "retained_document_read",
                                 "telemetryClass": "security_audit",
                                 "requestId": claim.request_id,
-                                "traceId": claim.trace_id,
+                                "traceId": trace_id() or claim.trace_id,
                                 "jobId": str(claim.job_id),
                                 "documentId": str(document.document_id),
                                 "outcome": "authorized_worker_read",
@@ -101,10 +101,7 @@ class ParsingWorker:
                         )
                     )
                     extractor = extractor_for(document.format, self.settings.extraction)
-                    with trace.get_tracer(__name__).start_as_current_span(
-                        "document.extract"
-                    ) as span:
-                        span.set_attribute("document.format", document.format)
+                    with stage("document.extract"):
                         if self.settings.environment == "testing":
                             result = extractor.extract(document.body)
                         else:
@@ -188,6 +185,7 @@ class ParsingWorker:
             with suppress(asyncio.CancelledError):
                 await heartbeat
             event["durationMs"] = round((time.perf_counter() - started) * 1000, 3)
+            attempt.outcome(str(event.get("outcome", "error")), str(event["errorCode"]) if "errorCode" in event else None)
             logger.info(safe_event(event))
 
     async def _fail(
@@ -271,7 +269,7 @@ class ParsingWorker:
         return {
             "eventType": "durable_attempt_complete",
             "requestId": claim.request_id,
-            "traceId": claim.trace_id,
+            "traceId": trace_id() or claim.trace_id,
             "jobId": str(claim.job_id),
             "workerRole": "parsing-worker",
             "stage": claim.stage.value,
@@ -314,7 +312,8 @@ class GraphProjectorWorker:
 
         async def bounded(claim):
             async with semaphore:
-                await self._handle(claim)
+                with worker_stage("graph.projection", claim.traceparent, str(claim.job_id), "graph-projector", claim.job_attempt_number) as attempt:
+                    await self._handle(claim, attempt)
 
         await asyncio.gather(*(bounded(claim) for claim in claims))
         values = await self.processing.operational_metrics()
@@ -322,13 +321,13 @@ class GraphProjectorWorker:
             metrics.gauge(name, value, role="graph-projector")
         return len(claims)
 
-    async def _handle(self, claim) -> None:
+    async def _handle(self, claim, attempt: Stage) -> None:
         started = time.perf_counter()
         heartbeat = asyncio.create_task(self._heartbeat(claim))
         event = {
             "eventType": "graph_projection_complete",
             "requestId": claim.request_id,
-            "traceId": claim.trace_id,
+            "traceId": trace_id() or claim.trace_id,
             "jobId": str(claim.job_id),
             "outboxId": str(claim.outbox_id),
             "snapshotId": str(claim.snapshot_id),
@@ -415,6 +414,7 @@ class GraphProjectorWorker:
             with suppress(asyncio.CancelledError):
                 await heartbeat
             event["durationMs"] = round((time.perf_counter() - started) * 1000, 3)
+            attempt.outcome(str(event.get("outcome", "error")), str(event["errorCode"]) if "errorCode" in event else None)
             logger.info(safe_event(event))
 
     async def _heartbeat(self, claim) -> None:
