@@ -299,7 +299,13 @@ async def test_traceparent_connects_request_retries_and_projection(
     processing = PostgresProcessingRepository(postgres.pool, embedding_dimensions=2)
     payload = minimal_payload()
     payload["roles"][0]["description"] = "Synthetic Person led the team"
-    replies = iter([None, {}, payload])
+    invalid = {
+        "candidate": {
+            "full_name": "Synthetic Person",
+            "summary": "Synthetic Person led the team",
+        },
+    }
+    replies = iter([None, invalid, payload])
 
     def provider(request):
         if request.url.path == "/embed":
@@ -418,7 +424,9 @@ async def test_traceparent_connects_request_retries_and_projection(
             == by_name[root_name]["langfuse.trace.metadata.jobId"]
         )
         assert output(root_name)["status"] == "QUEUED"
-        assert json.loads(generations[1]["langfuse.observation.output"]) == {}
+        failed = json.loads(generations[1]["langfuse.observation.output"])
+        assert failed["candidate"]["full_name"].startswith("[NAME_")
+        assert failed["candidate"]["full_name"] in failed["candidate"]["summary"]
         assert output("graph.projection")["outcome"] == "success"
         assert output("ingestion.attempt")["snapshotId"]
         assert by_name["ingestion.attempt"]["langfuse.observation.type"] == "chain"

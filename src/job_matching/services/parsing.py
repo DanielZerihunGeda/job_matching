@@ -306,6 +306,10 @@ class ResumeParsingService:
                         )
                 except (ValidationError, ValueError) as exc:
                     categories = self._safe_categories(exc)
+                # Even a rejected profile can repeat a known name in free text.
+                match last_result.payload:
+                    case {"candidate": {"full_name": str(name)}}:
+                        register_name(name)
                 record_generation(call, last_result, categories)
         raise IngestionError(
             ErrorCode.LLM_INVALID_OUTPUT, False, ",".join(categories)[:512]
