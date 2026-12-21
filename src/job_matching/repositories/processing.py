@@ -22,6 +22,7 @@ from job_matching.services.normalization import (
     normalize_url,
 )
 from job_matching.services.parsing import ParsedResult
+from job_matching.tracing import current_stage
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,6 +229,7 @@ class PostgresProcessingRepository:
                 claim.job_id,
                 claim.attempt_number,
             )
+        current_stage().output({"snapshotId":snapshot_id, "outboxId":outbox_id, "model":model_id, "prompt_version":prompt_version})
         return snapshot_id
 
     def _validate_embedding_dimensions(self, profile: ParsedProfile) -> None:

@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from dataclasses import replace
-from math import isfinite
+from math import hypot, isfinite
 from typing import Any, Protocol
 
 import httpx
-from opentelemetry import trace
 
 from job_matching.core.config import EmbeddingSettings
 from job_matching.domain import ErrorCode, IngestionError
 from job_matching.observability import metrics
 from job_matching.schemas import ParsedProfile
 from job_matching.services.parsing import ParsedResult
+from job_matching.tracing import Stage, current_stage, set_trace, stage
 
 MAX_EMBEDDING_TEXT_CHARACTERS = 20_000
 
@@ -60,16 +62,21 @@ class OpenAICompatibleEmbeddingProvider:
             if response.status_code >= 500:
                 raise IngestionError(ErrorCode.EMBEDDING_UNAVAILABLE, True)
             if response.status_code in {401, 403}:
-                raise IngestionError(
-                    ErrorCode.EMBEDDING_AUTHENTICATION_FAILED, False
-                )
+                raise IngestionError(ErrorCode.EMBEDDING_AUTHENTICATION_FAILED, False)
             if response.status_code >= 400:
                 raise IngestionError(
                     ErrorCode.EMBEDDING_CONFIGURATION_INVALID,
                     False,
                     f"http_{response.status_code}",
                 )
-            return self._parse_vectors(response.json(), len(texts))
+            payload = response.json()
+            vectors = self._parse_vectors(payload, len(texts))
+            usage = payload.get("usage")
+            if isinstance(usage, dict):
+                current_stage().usage(
+                    usage.get("prompt_tokens", usage.get("total_tokens"))
+                )
+            return vectors
         except IngestionError:
             raise
         except httpx.TimeoutException as exc:
@@ -138,6 +145,28 @@ class OpenAICompatibleEmbeddingProvider:
         return [by_index[index] for index in range(expected_count)]
 
 
+def embedding_input(call: Stage, settings: EmbeddingSettings, texts: list[str]) -> None:
+    set_trace(embedding_model=settings.model, embedding_dimensions=settings.dimensions)
+    call.counts(dimensions=settings.dimensions, batchSize=len(texts))
+    call.parameters({"dimensions": settings.dimensions})
+    call.input(texts)
+
+
+def embedding_output(call: Stage, vectors: list[list[float]]) -> None:
+    if call.capturing:
+        call.output(
+            [
+                {
+                    "sha256": hashlib.sha256(
+                        json.dumps(vector, separators=(",", ":")).encode()
+                    ).hexdigest(),
+                    "norm": hypot(*vector),
+                }
+                for vector in vectors
+            ]
+        )
+
+
 class EmbeddingEnrichmentService:
     def __init__(
         self, settings: EmbeddingSettings, provider: EmbeddingProvider
@@ -155,14 +184,14 @@ class EmbeddingEnrichmentService:
         ]
         vectors: list[list[float]] = []
         try:
-            with trace.get_tracer(__name__).start_as_current_span(
-                "embedding.enrich_profile"
-            ) as span:
-                span.set_attribute("embedding.model", self.settings.model)
-                span.set_attribute("embedding.dimensions", self.settings.dimensions)
-                span.set_attribute("embedding.entity_count", len(documents))
-                for offset in range(0, len(documents), self.settings.batch_size):
-                    batch = documents[offset : offset + self.settings.batch_size]
+            for offset in range(0, len(documents), self.settings.batch_size):
+                batch = documents[offset : offset + self.settings.batch_size]
+                with stage(
+                    "embedding.enrich_profile",
+                    kind="generation",
+                    model=self.settings.model,
+                ) as call:
+                    embedding_input(call, self.settings, batch)
                     try:
                         result = await self.provider.embed(batch)
                     except IngestionError:
@@ -176,18 +205,15 @@ class EmbeddingEnrichmentService:
                             True,
                             "batch_result_count",
                         )
-                    vectors.extend(
-                        self._validated_vector(vector) for vector in result
-                    )
+                    vectors.extend(self._validated_vector(vector) for vector in result)
+                    embedding_output(call, result)
         except IngestionError as exc:
             metrics.increment(
                 "embedding_provider_failures_total", error_code=exc.code.value
             )
             raise
         finally:
-            metrics.observe(
-                "embedding_duration_seconds", time.perf_counter() - started
-            )
+            metrics.observe("embedding_duration_seconds", time.perf_counter() - started)
 
         role_count = len(profile.roles)
         enriched_profile = profile.model_copy(
@@ -261,7 +287,11 @@ def role_embedding_text(profile: ParsedProfile, role_ref: str) -> str:
         item.skill_ref for item in profile.role_skills if item.role_ref == role_ref
     }
     organizations = _ordered(
-        [item.name for item in profile.organizations if item.local_id in organization_refs]
+        [
+            item.name
+            for item in profile.organizations
+            if item.local_id in organization_refs
+        ]
     )
     skills = _ordered(
         [item.name for item in profile.skills if item.local_id in skill_refs]
@@ -274,7 +304,9 @@ def role_embedding_text(profile: ParsedProfile, role_ref: str) -> str:
         ("skills", " | ".join(skills) or None),
     )
     text = "\n".join(
-        f"{name}: {_normalize(value)}" for name, value in fields if value and value.strip()
+        f"{name}: {_normalize(value)}"
+        for name, value in fields
+        if value and value.strip()
     )
     return text[:MAX_EMBEDDING_TEXT_CHARACTERS]
 
@@ -296,7 +328,9 @@ def project_embedding_text(profile: ParsedProfile, project_ref: str) -> str:
         ("skills", " | ".join(skills) or None),
     )
     text = "\n".join(
-        f"{name}: {_normalize(value)}" for name, value in fields if value and value.strip()
+        f"{name}: {_normalize(value)}"
+        for name, value in fields
+        if value and value.strip()
     )
     return text[:MAX_EMBEDDING_TEXT_CHARACTERS]
 

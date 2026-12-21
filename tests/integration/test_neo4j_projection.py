@@ -298,3 +298,62 @@ async def test_alias_reuse_repeatable_search_and_no_search_writes() -> None:
         assert before.records[0].data() == after.records[0].data()
     finally:
         await connector.close()
+
+
+@pytest.mark.integration
+async def test_projection_trace_shows_fuzzy_comparisons():
+    import json
+
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    from job_matching.tracing import Tracing, stage
+    from tests.test_tracing import settings
+
+    config = Neo4jSettings(
+        uri=URI,
+        username=os.getenv("TEST_NEO4J_USERNAME", "neo4j"),
+        password=os.getenv("TEST_NEO4J_PASSWORD", ""),
+        database=os.getenv("TEST_NEO4J_DATABASE", "neo4j"),
+    )
+    connector = Neo4jConnector(config, environment="testing")
+    await connector.start()
+    try:
+        await CandidateGraphSchema(connector, 1536).apply()
+        projector = CandidateGraphProjector(connector, config)
+        base = "Zebratest" + uuid4().hex[:8]
+        spans = InMemorySpanExporter()
+        with Tracing(settings(), spans):
+            for skill in (base, base + "x"):
+                payload = minimal_payload()
+                payload["skills"][0]["name"] = skill
+                candidate = uuid4()
+                profile = ParsedProfile.from_llm(
+                    LLMProfile.model_validate(payload),
+                    candidate_id=candidate,
+                    document_id=uuid4(),
+                    telegram_id=candidate.int % 8_000_000_000_000_000_000,
+                )
+                with stage("graph.projection"):
+                    await projector.project(
+                        profile, snapshot_id=uuid4(), projection_version="v1"
+                    )
+        finished = spans.get_finished_spans()
+        decisions = [
+            json.loads(s.attributes["langfuse.observation.output"])
+            for s in finished
+            if s.name == "neo4j.entity_resolution"
+        ]
+        fuzzy = next(d for d in decisions if d["observed"] == base + "x")
+        assert fuzzy["method"] == "fuzzy_reused"
+        assert fuzzy["score"] > fuzzy["threshold"] == 0.75
+        assert any(
+            item["value"] == base.lower() and item["score"] == fuzzy["score"]
+            for item in fuzzy["compared"]
+        )
+        merge = [s for s in finished if s.name == "neo4j.merge"][-1]
+        assert merge.attributes["reused"] >= 1
+        assert "Synthetic Person" not in str(merge.attributes)
+    finally:
+        await connector.close()

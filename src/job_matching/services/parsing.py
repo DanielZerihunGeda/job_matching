@@ -9,12 +9,19 @@ from typing import Any, Protocol
 from uuid import UUID
 
 import httpx
-from opentelemetry import trace
 from pydantic import ValidationError
 
 from job_matching.core.config import LLMSettings
 from job_matching.domain import ErrorCode, IngestionError
 from job_matching.schemas import LLMProfile, ParsedProfile
+from job_matching.tracing import (
+    DocumentText,
+    Stage,
+    current_stage,
+    register_name,
+    set_trace,
+    stage,
+)
 
 
 def openai_structured_output_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -104,9 +111,9 @@ class HTTPStructuredResumeLLM:
             "6. candidate_skills: For EACH skill entity, add a candidate_skill entry. "
             "7. candidate_roles: For EACH role entity, add a candidate_role entry. "
             "8. role_organizations: For EACH role, add its organization. "
-            "Example role_skills: [{\"role_ref\": \"role-1\", \"skill_ref\": \"skill-1\", \"is_primary\": true}, ...] "
-            "Example project_skills: [{\"project_ref\": \"proj-1\", \"skill_ref\": \"skill-1\", \"is_primary\": true}, ...] "
-            "Example candidate_locations: [{\"location_ref\": \"loc-1\"}, {\"location_ref\": \"loc-2\"}, ...] "
+            'Example role_skills: [{"role_ref": "role-1", "skill_ref": "skill-1", "is_primary": true}, ...] '
+            'Example project_skills: [{"project_ref": "proj-1", "skill_ref": "skill-1", "is_primary": true}, ...] '
+            'Example candidate_locations: [{"location_ref": "loc-1"}, {"location_ref": "loc-2"}, ...] '
             "The skills section lists 25 skills across LANGUAGE, FRAMEWORK, TOOL, DOMAIN, SOFT categories — "
             "extract ALL 25. The locations section lists 3 locations — extract ALL 3."
         )
@@ -151,31 +158,40 @@ class OpenAIStructuredOutputClient:
         span_name: str,
     ) -> LLMResult:
         owned = self._client is None
-        client = self._client or httpx.AsyncClient(timeout=self.settings.timeout_seconds)
+        client = self._client or httpx.AsyncClient(
+            timeout=self.settings.timeout_seconds
+        )
         try:
-            with trace.get_tracer(__name__).start_as_current_span(span_name) as span:
-                span.set_attribute("llm.model", self.settings.model)
-                response = await client.post(
-                    self.settings.endpoint,
-                    headers={"Authorization": f"Bearer {self.settings.api_key.get_secret_value()}"},
-                    json={
-                        "model": self.settings.model,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_text},
-                        ],
-                        "response_format": {
-                            "type": "json_schema",
-                            "json_schema": {
-                                "name": schema_name,
-                                "strict": True,
-                                "schema": openai_structured_output_schema(schema),
-                            },
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": DocumentText(user_text)},
+            ]
+            parameters = {
+                "temperature": 0,
+                "max_completion_tokens": self.settings.max_output_tokens,
+            }
+            if span_name != "llm.alias_enrichment":
+                current_stage().input(messages)
+                current_stage().parameters(parameters)
+            response = await client.post(
+                self.settings.endpoint,
+                headers={
+                    "Authorization": f"Bearer {self.settings.api_key.get_secret_value()}"
+                },
+                json={
+                    "model": self.settings.model,
+                    "messages": messages,
+                    **parameters,
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": schema_name,
+                            "strict": True,
+                            "schema": openai_structured_output_schema(schema),
                         },
-                        "temperature": 0,
-                        "max_completion_tokens": self.settings.max_output_tokens,
                     },
-                )
+                },
+            )
             if response.status_code == 429:
                 raise IngestionError(ErrorCode.LLM_RATE_LIMITED, True)
             if response.status_code >= 500:
@@ -194,12 +210,34 @@ class OpenAIStructuredOutputClient:
         except IngestionError:
             raise
         except httpx.TimeoutException as exc:
-            raise IngestionError(ErrorCode.LLM_TIMEOUT, True, type(exc).__name__) from exc
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-            raise IngestionError(ErrorCode.LLM_UNAVAILABLE, True, type(exc).__name__) from exc
+            raise IngestionError(
+                ErrorCode.LLM_TIMEOUT, True, type(exc).__name__
+            ) from exc
+        except (
+            httpx.HTTPError,
+            KeyError,
+            IndexError,
+            TypeError,
+            json.JSONDecodeError,
+        ) as exc:
+            raise IngestionError(
+                ErrorCode.LLM_UNAVAILABLE, True, type(exc).__name__
+            ) from exc
         finally:
             if owned:
                 await client.aclose()
+
+
+def record_generation(
+    call: Stage, result: LLMResult, errors: tuple[str, ...] = ()
+) -> None:
+    call.usage(result.input_tokens, result.output_tokens)
+    call.metadata(
+        raw_response=result.payload, provider_request_id=result.provider_request_id
+    )
+    if errors:
+        call.metadata(validation_errors=errors)
+        call.outcome("invalid", "LLM_INVALID_OUTPUT")
 
 
 class ResumeParsingService:
@@ -223,29 +261,42 @@ class ResumeParsingService:
         categories: tuple[str, ...] = ()
         last_result: LLMResult | None = None
         for attempt in range(self.settings.validation_retries + 1):
-            last_result = await self.provider.parse(
-                trusted_text, LLMProfile.model_json_schema(), categories
-            )
-            try:
-                llm_profile = LLMProfile.model_validate(last_result.payload)
-                if llm_profile.schema_version != self.settings.schema_version:
-                    categories = ("schema_version_mismatch",)
-                    continue
-                profile = ParsedProfile.from_llm(
-                    llm_profile,
-                    candidate_id=candidate_id,
-                    telegram_id=telegram_id,
-                    document_id=document_id,
+            with stage(
+                "llm.structured_parse", kind="generation", model=self.settings.model
+            ) as call:
+                set_trace(
+                    llm_model=self.settings.model,
+                    parse_prompt_version=self.settings.prompt_version,
+                    profile_schema_version=self.settings.schema_version,
                 )
-                return ParsedResult(
-                    profile,
-                    last_result.provider_request_id,
-                    last_result.input_tokens,
-                    last_result.output_tokens,
-                    attempt,
+                call.counts(validationAttempt=attempt + 1)
+                last_result = await self.provider.parse(
+                    trusted_text, LLMProfile.model_json_schema(), categories
                 )
-            except (ValidationError, ValueError) as exc:
-                categories = self._safe_categories(exc)
+                try:
+                    llm_profile = LLMProfile.model_validate(last_result.payload)
+                    if llm_profile.schema_version != self.settings.schema_version:
+                        categories = ("schema_version_mismatch",)
+                    else:
+                        profile = ParsedProfile.from_llm(
+                            llm_profile,
+                            candidate_id=candidate_id,
+                            telegram_id=telegram_id,
+                            document_id=document_id,
+                        )
+                        register_name(profile.candidate.full_name)
+                        record_generation(call, last_result)
+                        call.output(profile)
+                        return ParsedResult(
+                            profile,
+                            last_result.provider_request_id,
+                            last_result.input_tokens,
+                            last_result.output_tokens,
+                            attempt,
+                        )
+                except (ValidationError, ValueError) as exc:
+                    categories = self._safe_categories(exc)
+                record_generation(call, last_result, categories)
         raise IngestionError(
             ErrorCode.LLM_INVALID_OUTPUT, False, ",".join(categories)[:512]
         )

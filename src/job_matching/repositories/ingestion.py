@@ -13,7 +13,7 @@ import asyncpg
 from job_matching.domain import ErrorCode, JobStage, JobState
 from job_matching.schemas import AcceptedIngestion, IngestionStatus
 from job_matching.schemas.profile import ParsedProfile, SafeParsedProfile
-from job_matching.tracing import traceparent
+from job_matching.tracing import current_stage, traceparent
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +141,7 @@ class PostgresIngestionRepository:
             if replay is None:
                 raise
             return replay
+        current_stage().output({"jobId":job_id,"documentId":document_id})
         return self._accepted({"job_id": job_id, "state": JobState.QUEUED})
 
     async def status(self, caller_id: str, job_id: UUID) -> IngestionStatus | None:

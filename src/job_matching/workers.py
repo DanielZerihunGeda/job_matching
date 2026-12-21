@@ -18,7 +18,15 @@ from job_matching.repositories import (
 from job_matching.services import ResumeParsingService, extractor_for
 from job_matching.services.embeddings import EmbeddingEnrichmentService
 from job_matching.services.projection import CandidateGraphProjector
-from job_matching.tracing import Stage, stage, trace_id, worker_stage
+from job_matching.tracing import (
+    DocumentText,
+    Stage,
+    register_name,
+    set_trace,
+    stage,
+    trace_id,
+    worker_stage,
+)
 
 
 def retry_delay(job_key: str, attempt: int, base: float, maximum: float) -> float:
@@ -38,7 +46,14 @@ class ParsingWorker:
         embedding_service: EmbeddingEnrichmentService,
         owner: str,
     ) -> None:
-        self.settings, self.jobs, self.processing, self.parser, self.embedding_service, self.owner = (
+        (
+            self.settings,
+            self.jobs,
+            self.processing,
+            self.parser,
+            self.embedding_service,
+            self.owner,
+        ) = (
             settings,
             jobs,
             processing,
@@ -59,6 +74,7 @@ class ParsingWorker:
             self.settings.worker.batch_size,
             self.settings.worker.lease_seconds,
         )
+
         async def bounded(claim: ClaimedJob) -> None:
             stage_semaphore = (
                 self._extraction_semaphore
@@ -66,7 +82,13 @@ class ParsingWorker:
                 else self._llm_semaphore
             )
             async with self._overall_semaphore, stage_semaphore:
-                with worker_stage("ingestion.attempt", claim.traceparent, str(claim.job_id), "parsing-worker", claim.attempt_number) as attempt:
+                with worker_stage(
+                    "ingestion.attempt",
+                    claim.traceparent,
+                    str(claim.job_id),
+                    "parsing-worker",
+                    claim.attempt_number,
+                ) as attempt:
                     await self._handle(claim, attempt)
 
         await asyncio.gather(*(bounded(claim) for claim in claims))
@@ -101,13 +123,40 @@ class ParsingWorker:
                         )
                     )
                     extractor = extractor_for(document.format, self.settings.extraction)
-                    with stage("document.extract"):
+                    with stage("document.extract") as extraction_span:
+                        mime = (
+                            self.settings.upload.accepted_pdf_mime
+                            if document.format == "PDF"
+                            else self.settings.upload.accepted_docx_mime
+                        )
+                        extraction_span.input(
+                            {"mime": mime, "size": len(document.body)}
+                        )
                         if self.settings.environment == "testing":
                             result = extractor.extract(document.body)
                         else:
                             result = await asyncio.to_thread(
                                 extractor.extract, document.body
                             )
+                        set_trace(
+                            extractor=result.extractor,
+                            extractor_version=result.extractor_version,
+                        )
+                        extraction_span.counts(
+                            pages=result.page_or_section_count,
+                            trustedCharacterCount=len(result.trusted_text),
+                            **result.discarded_counts,
+                        )
+                        extraction_span.output(
+                            {
+                                "extractor": result.extractor,
+                                "version": result.extractor_version,
+                                "pages": result.page_or_section_count,
+                                "discarded_counts": result.discarded_counts,
+                                "trust_metadata": result.trust_metadata,
+                                "trusted_text": DocumentText(result.trusted_text),
+                            }
+                        )
                     if not await self.processing.save_extraction(claim, result):
                         event.update(outcome="stale", errorCode="LEASE_CONFLICT")
                     else:
@@ -130,6 +179,7 @@ class ParsingWorker:
                         telegram_id=claim.telegram_id,
                         document_id=claim.document_id,
                     )
+                    register_name(parsed.profile.candidate.full_name)
                     phase = "embedding"
                     enriched = await self.embedding_service.enrich(parsed)
                     event.update(
@@ -140,13 +190,23 @@ class ParsingWorker:
                         embeddingDimensions=self.settings.embedding.dimensions,
                     )
                     phase = "persistence"
-                    snapshot = await self.processing.save_parsed(
-                        claim,
-                        enriched,
-                        prompt_version=self.settings.llm.prompt_version,
-                        model_id=self.settings.llm.model,
-                        projection_version=self.settings.neo4j.schema_version,
-                    )
+                    with stage("postgresql.save_parsed") as persistence:
+                        persistence.counts(
+                            **{
+                                key: len(value)
+                                for key, value in enriched.profile
+                                if isinstance(value, list)
+                            }
+                        )
+                        snapshot = await self.processing.save_parsed(
+                            claim,
+                            enriched,
+                            prompt_version=self.settings.llm.prompt_version,
+                            model_id=self.settings.llm.model,
+                            projection_version=self.settings.neo4j.schema_version,
+                        )
+                        if not snapshot:
+                            persistence.outcome("stale", "LEASE_CONFLICT")
                     event.update(
                         outcome="success" if snapshot else "stale",
                         snapshotId=str(snapshot) if snapshot else None,
@@ -185,7 +245,10 @@ class ParsingWorker:
             with suppress(asyncio.CancelledError):
                 await heartbeat
             event["durationMs"] = round((time.perf_counter() - started) * 1000, 3)
-            attempt.outcome(str(event.get("outcome", "error")), str(event["errorCode"]) if "errorCode" in event else None)
+            attempt.outcome(
+                str(event.get("outcome", "error")),
+                str(event["errorCode"]) if "errorCode" in event else None,
+            )
             logger.info(safe_event(event))
 
     async def _fail(
@@ -312,7 +375,13 @@ class GraphProjectorWorker:
 
         async def bounded(claim):
             async with semaphore:
-                with worker_stage("graph.projection", claim.traceparent, str(claim.job_id), "graph-projector", claim.job_attempt_number) as attempt:
+                with worker_stage(
+                    "graph.projection",
+                    claim.traceparent,
+                    str(claim.job_id),
+                    "graph-projector",
+                    claim.job_attempt_number,
+                ) as attempt:
                     await self._handle(claim, attempt)
 
         await asyncio.gather(*(bounded(claim) for claim in claims))
@@ -344,6 +413,8 @@ class GraphProjectorWorker:
         }
         try:
             profile = await self.processing.load_snapshot(claim.snapshot_id)
+            register_name(profile.candidate.full_name)
+            set_trace(projection_version=claim.projection_version)
             result = await self.projector.project(
                 profile,
                 snapshot_id=claim.snapshot_id,
@@ -414,7 +485,10 @@ class GraphProjectorWorker:
             with suppress(asyncio.CancelledError):
                 await heartbeat
             event["durationMs"] = round((time.perf_counter() - started) * 1000, 3)
-            attempt.outcome(str(event.get("outcome", "error")), str(event["errorCode"]) if "errorCode" in event else None)
+            attempt.outcome(
+                str(event.get("outcome", "error")),
+                str(event["errorCode"]) if "errorCode" in event else None,
+            )
             logger.info(safe_event(event))
 
     async def _heartbeat(self, claim) -> None:

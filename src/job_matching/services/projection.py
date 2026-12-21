@@ -15,7 +15,6 @@ from neo4j.exceptions import (
     SessionExpired,
     TransientError,
 )
-from opentelemetry import trace
 
 from job_matching.core.config import Neo4jSettings
 from job_matching.db import Neo4jConnector
@@ -30,12 +29,14 @@ from job_matching.services.aliases import (
 from job_matching.services.normalization import (
     NORMALIZER_VERSION,
     ResolutionCandidate,
+    ResolutionDecision,
     choose_fuzzy,
     composite,
     normalize_iso,
     normalize_text,
     normalize_url,
 )
+from job_matching.tracing import register_name, set_trace, stage
 
 _CANDIDATES = "CYPHER 25 MATCH (n:%s {lookupBucket:$bucket}) RETURN n.%s AS entityId, n.%s AS normalizedValue ORDER BY n.%s,n.%s LIMIT $limit"
 
@@ -184,8 +185,20 @@ class ProjectionResult:
     fuzzy_created: int
 
 
+def _exact_decision(record: Any, method: str, value: str) -> ResolutionDecision:
+    if not record:
+        return ResolutionDecision(None, method, 1.0)
+    key = record["entityId"]
+    return ResolutionDecision(key, method, 1.0, ((1.0, value, key),))
+
+
 class CandidateGraphProjector:
-    def __init__(self, connector: Neo4jConnector, settings: Neo4jSettings, aliases: AliasResolver | None = None) -> None:
+    def __init__(
+        self,
+        connector: Neo4jConnector,
+        settings: Neo4jSettings,
+        aliases: AliasResolver | None = None,
+    ) -> None:
         self.connector = connector
         self.settings = settings
         self.aliases = aliases or get_default_alias_resolver()
@@ -193,6 +206,10 @@ class CandidateGraphProjector:
     async def project(
         self, profile: ParsedProfile, *, snapshot_id: UUID, projection_version: str
     ) -> ProjectionResult:
+        register_name(profile.candidate.full_name)
+        set_trace(
+            projection_version=projection_version, normalizer_version=NORMALIZER_VERSION
+        )
         params = self._base_parameters(profile, snapshot_id, projection_version)
 
         @unit_of_work(
@@ -214,24 +231,23 @@ class CandidateGraphProjector:
                     "candidate identity conflict",
                 )
             fuzzy_reused, fuzzy_created = await self._resolve(tx, params)
-            result = await tx.run(
-                PROJECTION_QUERY,
-                params,
-            )
-            scalar = await result.single()
-            return ProjectionResult(
-                {key: int(scalar[key]) for key in scalar.keys()},
-                fuzzy_reused,
-                fuzzy_created,
-            )
+            with stage("neo4j.merge") as merge:
+                merge.counts(created=fuzzy_created, reused=fuzzy_reused)
+                merge.input(params)
+                result = await tx.run(PROJECTION_QUERY, params)
+                scalar = await result.single()
+                counts = {key: int(scalar[key]) for key in scalar.keys()}
+                merge.output(counts)
+                return ProjectionResult(counts, fuzzy_reused, fuzzy_created)
 
         try:
-            with trace.get_tracer(__name__).start_as_current_span(
-                "neo4j.project"
-            ) as span:
-                span.set_attribute("neo4j.database", self.settings.database)
+            with stage("neo4j.project") as projection:
                 async with self.connector.session(access_mode="WRITE") as session:
-                    return await session.execute_write(transaction)
+                    projected = await session.execute_write(transaction)
+                    projection.counts(
+                        created=projected.fuzzy_created, reused=projected.fuzzy_reused
+                    )
+                    return projected
         except IngestionError:
             raise
         except ConstraintError as exc:
@@ -264,9 +280,7 @@ class CandidateGraphProjector:
     ) -> set[str]:
         """Compile the write shape and reject unindexed/global-scan operators."""
 
-        parameters = self._base_parameters(
-            profile, snapshot_id, projection_version
-        )
+        parameters = self._base_parameters(profile, snapshot_id, projection_version)
         for collection in (
             "skills",
             "organizations",
@@ -277,9 +291,7 @@ class CandidateGraphProjector:
             for row in parameters[collection]:
                 row.setdefault("resolutionMethod", "plan_validation")
                 row.setdefault("resolutionScore", 1.0)
-        explained = PROJECTION_QUERY.replace(
-            "CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1
-        )
+        explained = PROJECTION_QUERY.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
         result = await self.connector.execute_read(explained, parameters)
         operators = self._operators(result.summary.plan)
         prohibited = {"AllNodesScan", "CartesianProduct"} & operators
@@ -306,40 +318,75 @@ class CandidateGraphProjector:
 
     async def _resolve(self, tx: Any, params: dict[str, Any]) -> tuple[int, int]:
         reused = created = 0
-        definitions = [
-            ("skills", "Skill", "skillId", "normalizedName"),
-            (
-                "certifications",
-                "Certification",
-                "certificationId",
-                "normalizedComposite",
-            ),
-        ]
-        for collection, label, id_key, normalized_key in definitions:
+        for collection, label, id_key in (
+            ("skills", "Skill", "skillId"),
+            ("certifications", "Certification", "certificationId"),
+            ("organizations", "Organization", "organizationId"),
+            ("languages", "Language", "languageId"),
+            ("locations", "Location", "locationId"),
+        ):
             for row in params[collection]:
-                record = await self._exact_domain_match(
-                    tx, label, id_key, normalized_key, row
-                )
-                if record:
-                    row[id_key] = record["entityId"]
-                    self._merge_row_aliases(row, record)
-                    row["resolutionMethod"], row["resolutionScore"] = "canonical_or_alias", 1.0
-                    reused += 1
-                    continue
-                decision = await self._fuzzy(
-                    tx, label, id_key, normalized_key, row[normalized_key]
-                )
-                if decision.entity_id:
-                    row[id_key] = decision.entity_id
-                    reused += 1
-                else:
-                    created += 1
-                row["resolutionMethod"], row["resolutionScore"] = (
-                    decision.method,
-                    decision.score,
-                )
-        for row in params["organizations"]:
-            record = None
+                with stage("neo4j.entity_resolution") as resolution:
+                    observed = row.get("sourceValue", row.get("name"))
+                    resolution.input(
+                        {
+                            "entity": label,
+                            "observed": observed,
+                            "canonical": row.get("canonicalKey"),
+                        }
+                    )
+                    decision = await self._resolve_entity(tx, label, id_key, row)
+                    if decision.entity_id:
+                        row[id_key] = decision.entity_id
+                        reused += 1
+                    else:
+                        created += 1
+                    row["resolutionMethod"], row["resolutionScore"] = (
+                        decision.method,
+                        decision.score,
+                    )
+                    resolution.counts(comparedCount=len(decision.comparisons))
+                    if resolution.capturing:
+                        resolution.output(
+                            {
+                                "observed": observed,
+                                "method": decision.method,
+                                "decision": "reused"
+                                if decision.entity_id
+                                else "created",
+                                "entityId": row[id_key],
+                                "score": decision.score,
+                                "threshold": self.settings.fuzzy_threshold,
+                                "compared": [
+                                    {"entityId": key, "value": value, "score": score}
+                                    for score, value, key in decision.comparisons
+                                ],
+                            }
+                        )
+        skill_ids = {row["sourceEntityId"]: row["skillId"] for row in params["skills"]}
+        organization_ids = {
+            row["sourceEntityId"]: row["organizationId"]
+            for row in params["organizations"]
+        }
+        for row in (*params["roleSkills"], *params["projectSkills"]):
+            row["skillId"] = skill_ids.get(row["skillId"], row["skillId"])
+        for row in params["roleOrganizations"]:
+            row["organizationId"] = organization_ids.get(
+                row["organizationId"], row["organizationId"]
+            )
+        return reused, created
+
+    async def _resolve_entity(
+        self, tx: Any, label: str, id_key: str, row: dict[str, Any]
+    ) -> ResolutionDecision:
+        if label in {"Skill", "Certification"}:
+            normalized = "normalizedName" if label == "Skill" else "normalizedComposite"
+            record = await self._exact_domain_match(tx, label, id_key, normalized, row)
+            if not record:
+                return await self._fuzzy(tx, label, id_key, normalized, row[normalized])
+            self._merge_row_aliases(row, record)
+            return _exact_decision(record, "canonical_or_alias", record["name"])
+        if label == "Organization":
             if row["website"]:
                 exact = await tx.run(
                     "CYPHER 25 MATCH (n:Organization {lookupBucket:$bucket,normalizedName:$normalizedName,website:$website}) "
@@ -349,96 +396,41 @@ class CandidateGraphProjector:
                     website=row["website"],
                 )
                 record = await exact.single(strict=False)
-            if record:
-                row["organizationId"] = record["entityId"]
-                row["resolutionMethod"], row["resolutionScore"] = "exact_disambiguated", 1.0
-                reused += 1
-            else:
-                row["resolutionMethod"], row["resolutionScore"] = "created_without_safe_alias", 0.0
-                created += 1
-        skill_ids = {row["sourceEntityId"]: row["skillId"] for row in params["skills"]}
-        organization_ids = {row["sourceEntityId"]: row["organizationId"] for row in params["organizations"]}
-        for row in (*params["roleSkills"], *params["projectSkills"]):
-            row["skillId"] = skill_ids.get(row["skillId"], row["skillId"])
-        for row in params["roleOrganizations"]:
-            row["organizationId"] = organization_ids.get(row["organizationId"], row["organizationId"])
-        for row in params["languages"]:
-            record = None
-            if row.get("canonicalKey"):
-                result = await tx.run(
-                    "CYPHER 25 MATCH (n:Language {canonicalKey:$canonicalKey}) RETURN n.languageId AS entityId LIMIT 1",
-                    canonicalKey=row["canonicalKey"],
-                )
-                record = await result.single(strict=False)
-            if record:
-                row["languageId"] = record["entityId"]
-                row["resolutionMethod"], row["resolutionScore"] = "alias_catalog", 1.0
-                reused += 1
-            elif row["isoCode"]:
-                result = await tx.run(
-                    "CYPHER 25 MATCH (n:Language {isoCode:$isoCode}) RETURN n.languageId AS entityId LIMIT 1",
-                    isoCode=row["isoCode"],
-                )
-                record = await result.single(strict=False)
-                row["resolutionMethod"], row["resolutionScore"] = "exact_iso", 1.0
                 if record:
-                    row["languageId"] = record["entityId"]
-                    reused += 1
-                else:
-                    created += 1
-            else:
-                decision = await self._fuzzy(
-                    tx,
-                    "Language",
-                    "languageId",
-                    "normalizedName",
-                    row["normalizedName"],
-                )
-                if decision.entity_id:
-                    row["languageId"] = decision.entity_id
-                    reused += 1
-                else:
-                    created += 1
-                row["resolutionMethod"], row["resolutionScore"] = (
-                    decision.method,
-                    decision.score,
-                )
-        for row in params["locations"]:
-            record = None
-            if row.get("canonicalKey"):
-                result = await tx.run(
-                    "CYPHER 25 MATCH (n:Location {canonicalKey:$canonicalKey}) RETURN n.locationId AS entityId LIMIT 1",
-                    canonicalKey=row["canonicalKey"],
-                )
-                record = await result.single(strict=False)
+                    return _exact_decision(
+                        record, "exact_disambiguated", row["normalizedName"]
+                    )
+            return ResolutionDecision(None, "created_without_safe_alias", 0.0)
+
+        if row.get("canonicalKey"):
+            result = await tx.run(
+                f"CYPHER 25 MATCH (n:{label} {{canonicalKey:$canonicalKey}}) RETURN n.{id_key} AS entityId LIMIT 1",
+                canonicalKey=row["canonicalKey"],
+            )
+            record = await result.single(strict=False)
             if record:
-                row["locationId"] = record["entityId"]
-                row["resolutionMethod"], row["resolutionScore"] = "alias_catalog", 1.0
-                reused += 1
-            elif row["completeKey"]:
-                result = await tx.run(
-                    "CYPHER 25 MATCH (n:Location {completeKey:$key}) RETURN n.locationId AS entityId LIMIT 1",
-                    key=row["completeKey"],
+                return _exact_decision(record, "alias_catalog", row["canonicalKey"])
+        if label == "Language":
+            if not row["isoCode"]:
+                return await self._fuzzy(
+                    tx, label, id_key, "normalizedName", row["normalizedName"]
                 )
-                record = await result.single(strict=False)
-                row["resolutionMethod"], row["resolutionScore"] = "exact_composite", 1.0
-                if record:
-                    row["locationId"] = record["entityId"]
-                    reused += 1
-                else:
-                    created += 1
-            else:
-                decision = await self._fuzzy_location(tx, row)
-                if decision.entity_id:
-                    row["locationId"] = decision.entity_id
-                    reused += 1
-                else:
-                    created += 1
-                row["resolutionMethod"], row["resolutionScore"] = (
-                    decision.method,
-                    decision.score,
-                )
-        return reused, created
+            result = await tx.run(
+                "CYPHER 25 MATCH (n:Language {isoCode:$isoCode}) RETURN n.languageId AS entityId LIMIT 1",
+                isoCode=row["isoCode"],
+            )
+            return _exact_decision(
+                await result.single(strict=False), "exact_iso", row["isoCode"]
+            )
+        if not row["completeKey"]:
+            return await self._fuzzy_location(tx, row)
+        result = await tx.run(
+            "CYPHER 25 MATCH (n:Location {completeKey:$key}) RETURN n.locationId AS entityId LIMIT 1",
+            key=row["completeKey"],
+        )
+        return _exact_decision(
+            await result.single(strict=False), "exact_composite", row["completeKey"]
+        )
 
     async def _exact_domain_match(
         self,

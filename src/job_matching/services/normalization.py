@@ -50,7 +50,11 @@ def location_composite(
     city: str | None, region: str | None, country_code: str | None
 ) -> str:
     return "|".join(
-        (normalize_text(city), normalize_text(region), normalize_iso(country_code) or "")
+        (
+            normalize_text(city),
+            normalize_text(region),
+            normalize_iso(country_code) or "",
+        )
     )
 
 
@@ -87,6 +91,7 @@ class ResolutionDecision:
     entity_id: str | None
     method: str
     score: float
+    comparisons: tuple[tuple[float, str, str], ...] = ()
 
 
 def choose_fuzzy(
@@ -107,10 +112,13 @@ def choose_fuzzy(
     )
     if not scored or scored[0][0] < threshold:
         return ResolutionDecision(
-            None, "created_below_threshold", scored[0][0] if scored else 0.0
+            None,
+            "created_below_threshold",
+            scored[0][0] if scored else 0.0,
+            tuple(scored),
         )
     score, _, entity_id = scored[0]
-    return ResolutionDecision(entity_id, "fuzzy_reused", score)
+    return ResolutionDecision(entity_id, "fuzzy_reused", score, tuple(scored))
 
 
 __all__ = [

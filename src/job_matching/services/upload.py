@@ -62,62 +62,88 @@ class UploadService:
         request_id: str,
         trace_id: str,
     ) -> AcceptedIngestion:
-        replay = await self.repository.find_accepted(
-            caller_id, metadata.source_message_id, idempotency_key
-        )
-        if replay is not None:
-            set_trace(jobId=replay.job_id)
-            enrich_event(jobId=str(replay.job_id), outcome="idempotent_replay")
-            return replay
-        if declared_size is not None and (
-            declared_size <= 0 or declared_size > self.settings.upload.max_bytes
-        ):
-            raise IngestionError(ErrorCode.FILE_TOO_LARGE, False)
-        if upload.size is not None and upload.size > self.settings.upload.max_bytes:
-            raise IngestionError(ErrorCode.FILE_TOO_LARGE, False)
-
-        display_filename, format_name = self._validate_name(upload.filename)
-        expected_mime = (
-            self.settings.upload.accepted_pdf_mime
-            if format_name == "PDF"
-            else self.settings.upload.accepted_docx_mime
-        )
-        if upload.content_type != expected_mime:
-            raise IngestionError(ErrorCode.INVALID_MIME, False)
-
-        self.settings.upload.temp_directory.mkdir(
-            mode=0o700, parents=True, exist_ok=True
-        )
-        descriptor, raw_path = tempfile.mkstemp(
-            prefix="upload-", dir=self.settings.upload.temp_directory
-        )
-        path = Path(raw_path)
-        os.chmod(path, 0o600)
-        digest = hashlib.sha256()
-        byte_count = 0
+        path = None
         try:
-            with os.fdopen(descriptor, "wb") as target:
-                while chunk := await upload.read(64 * 1024):
-                    byte_count += len(chunk)
-                    if byte_count > self.settings.upload.max_bytes:
-                        raise IngestionError(ErrorCode.FILE_TOO_LARGE, False)
-                    digest.update(chunk)
-                    await self._blocking(target.write, chunk)
-                await self._blocking(target.flush)
-            if byte_count == 0:
-                raise IngestionError(ErrorCode.SIGNATURE_MISMATCH, False)
-            if declared_size is not None and declared_size != byte_count:
-                raise IngestionError(
-                    ErrorCode.FILE_TOO_LARGE, False, "declared size mismatch"
+            with stage("upload.validate") as validation:
+                validation.input(
+                    {
+                        "declared_mime": upload.content_type,
+                        "declared_size": declared_size,
+                    }
                 )
-            await self._blocking(
-                self._validate_signature,
-                path,
-                format_name,
-                self.settings.upload.max_bytes,
-            )
-            with stage("clamav.scan"):
+                replay = await self.repository.find_accepted(
+                    caller_id, metadata.source_message_id, idempotency_key
+                )
+                if replay is not None:
+                    validation.output({"idempotent_replay": True})
+                    validation.outcome("idempotent_replay")
+                    set_trace(jobId=replay.job_id)
+                    enrich_event(jobId=str(replay.job_id), outcome="idempotent_replay")
+                    return replay
+                if declared_size is not None and (
+                    declared_size <= 0 or declared_size > self.settings.upload.max_bytes
+                ):
+                    raise IngestionError(ErrorCode.FILE_TOO_LARGE, False)
+                if (
+                    upload.size is not None
+                    and upload.size > self.settings.upload.max_bytes
+                ):
+                    raise IngestionError(ErrorCode.FILE_TOO_LARGE, False)
+
+                display_filename, format_name = self._validate_name(upload.filename)
+                expected_mime = (
+                    self.settings.upload.accepted_pdf_mime
+                    if format_name == "PDF"
+                    else self.settings.upload.accepted_docx_mime
+                )
+                if upload.content_type != expected_mime:
+                    raise IngestionError(ErrorCode.INVALID_MIME, False)
+
+                self.settings.upload.temp_directory.mkdir(
+                    mode=0o700, parents=True, exist_ok=True
+                )
+                descriptor, raw_path = tempfile.mkstemp(
+                    prefix="upload-", dir=self.settings.upload.temp_directory
+                )
+                path = Path(raw_path)
+                os.chmod(path, 0o600)
+                digest = hashlib.sha256()
+                byte_count = 0
+                with os.fdopen(descriptor, "wb") as target:
+                    while chunk := await upload.read(64 * 1024):
+                        byte_count += len(chunk)
+                        if byte_count > self.settings.upload.max_bytes:
+                            raise IngestionError(ErrorCode.FILE_TOO_LARGE, False)
+                        digest.update(chunk)
+                        await self._blocking(target.write, chunk)
+                    await self._blocking(target.flush)
+                if byte_count == 0:
+                    raise IngestionError(ErrorCode.SIGNATURE_MISMATCH, False)
+                if declared_size is not None and declared_size != byte_count:
+                    raise IngestionError(
+                        ErrorCode.FILE_TOO_LARGE, False, "declared size mismatch"
+                    )
+                await self._blocking(
+                    self._validate_signature,
+                    path,
+                    format_name,
+                    self.settings.upload.max_bytes,
+                )
+                validation.counts(byteCount=byte_count)
+                validation.output(
+                    {
+                        "extension": "." + format_name.lower(),
+                        "sniffed_mime": expected_mime,
+                        "size": byte_count,
+                        "sha256": digest.hexdigest(),
+                        "idempotent_replay": False,
+                    }
+                )
+            with stage("clamav.scan") as scan_stage:
                 scan = await self.scanner.scan(path)
+                verdict = "clean" if scan.clean else "infected"
+                scan_stage.outcome(verdict)
+                scan_stage.output({"verdict": verdict})
             if not scan.clean:
                 metrics.increment(
                     "uploads_total",
@@ -172,7 +198,8 @@ class UploadService:
         finally:
             await upload.close()
             try:
-                await self._blocking(path.unlink, missing_ok=True)
+                if path:
+                    await self._blocking(path.unlink, missing_ok=True)
             except OSError:
                 # No path is logged. Failure is surfaced as a safe operational signal.
                 metrics.increment("temporary_file_cleanup_total", outcome="error")

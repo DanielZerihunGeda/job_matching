@@ -133,13 +133,18 @@ class Stage:
     def __init__(self, span: trace.Span):
         self._span = span
 
-    def _payload(self, field: str, value: object) -> None:
+    @property
+    def capturing(self) -> bool:
         runtime = _active.get() or _default
-        if (
+        return bool(
             runtime
             and runtime.settings.observability.capture_payloads
             and self._span.is_recording()
-        ):
+        )
+
+    def _payload(self, field: str, value: object) -> None:
+        runtime = _active.get() or _default
+        if runtime and self.capturing:
             current = _current.get()
             if current:
                 try:
@@ -238,6 +243,10 @@ def worker_stage(
             yield call
 
 
+def current_stage() -> Stage:
+    return Stage(trace.get_current_span())
+
+
 def trace_id() -> str | None:
     context = trace.get_current_span().get_span_context()
     return trace.format_trace_id(context.trace_id) if context.is_valid else None
@@ -256,8 +265,10 @@ def stage(
     ) as span:
         with trace_scope(span):
             adapter.observation(span, kind, model)
+            span.set_attribute("outcome", "success")
             try:
                 yield Stage(span)
             except BaseException:
+                span.set_attribute("outcome", "error")
                 span.set_status(trace.StatusCode.ERROR)
                 raise

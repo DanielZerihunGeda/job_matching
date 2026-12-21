@@ -264,8 +264,9 @@ async def test_parsed_snapshot_stores_role_and_project_embeddings_atomically(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("capture", [True, False])
 async def test_traceparent_connects_request_retries_and_projection(
-    postgres, tmp_path, capsys
+    capture, postgres, tmp_path, capsys
 ):
     import json
 
@@ -289,7 +290,7 @@ async def test_traceparent_connects_request_retries_and_projection(
     from tests.test_tracing import settings
     from tests.test_upload_api import FakeScanner
 
-    config = settings()
+    config = settings(capture)
     config.upload.temp_directory = tmp_path
     config.embedding.dimensions = 2
     config.embedding.endpoint = "https://provider.test/embed"
@@ -376,6 +377,58 @@ async def test_traceparent_connects_request_retries_and_projection(
             == 1
         )
     finished = spans.get_finished_spans()
+    by_name = {s.name: s.attributes for s in finished}
+    assert {
+        "upload.validate",
+        "clamav.scan",
+        "postgresql.accept",
+        "document.extract",
+        "llm.structured_parse",
+        "embedding.enrich_profile",
+        "postgresql.save_parsed",
+    } <= by_name.keys()
+    generations = [s.attributes for s in finished if s.name == "llm.structured_parse"]
+    assert len(generations) == 3
+    assert generations[1]["outcome"] == "invalid"
+    assert generations[2]["gen_ai.usage.input_tokens"] == 100
+    assert by_name["embedding.enrich_profile"]["gen_ai.usage.input_tokens"] == 7
+    assert by_name["postgresql.save_parsed"]["roles"] == 1
+    assert all(
+        t not in str(by_name)
+        for t in (
+            "Never Record",
+            "Synthetic Person",
+            "123456789",
+            "alex.kitchen@example.test",
+            "202-555-0199",
+            "0.12345",
+        )
+    )
+    if capture:
+
+        def output(name):
+            return json.loads(by_name[name]["langfuse.observation.output"])
+
+        assert output("upload.validate")["size"] == 3576
+        assert output("clamav.scan")["verdict"] == "clean"
+        assert output("postgresql.accept")["documentId"]
+        assert "truncated 2000" in output("document.extract")["trusted_text"]
+        messages = json.loads(generations[2]["langfuse.observation.input"])
+        assert "truncated" not in messages[0]["content"]
+        assert "truncated 2000" in messages[1]["content"]
+        assert "validation_errors" in str(generations[1])
+        assert "req-test" in str(generations[2])
+        assert output("llm.structured_parse")["candidate"]["full_name"].startswith(
+            "[NAME_"
+        )
+        assert output("embedding.enrich_profile")[0]["norm"] > 0
+        assert output("postgresql.save_parsed")["outboxId"]
+    else:
+        assert not any(
+            "langfuse.observation." + k in str(by_name)
+            for k in ("input", "output", "metadata", "model.parameters")
+        )
+
     root = next(s for s in finished if s.name.startswith("POST"))
     attempts = [s for s in finished if s.name == "ingestion.attempt"]
     assert [s.attributes["outcome"] for s in attempts] == [
