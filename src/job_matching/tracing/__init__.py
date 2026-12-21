@@ -9,17 +9,41 @@ from typing import Literal, Self
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
 
 from job_matching.core.config import Settings
 
 from . import adapter
+from .http import http_attributes
 from .privacy import DocumentText as DocumentText
 from .privacy import Privacy
 
 _active = ContextVar["Tracing | None"]("tracing", default=None)
+
+
+class PipelineProcessor(BatchSpanProcessor):
+    def on_end(self, span: ReadableSpan) -> None:
+        current = _current.get()
+        if span.kind in (trace.SpanKind.CLIENT, trace.SpanKind.SERVER):
+            # Auto-instrumentation can include query strings and exception messages.
+            attributes = http_attributes(span)
+            if current:
+                attributes.update(current.attributes)
+            span = ReadableSpan(
+                name=span.name,
+                context=span.context,
+                parent=span.parent,
+                resource=span.resource,
+                kind=span.kind,
+                start_time=span.start_time,
+                end_time=span.end_time,
+                instrumentation_scope=span.instrumentation_scope,
+                status=trace.Status(span.status.status_code),
+                attributes=attributes,
+            )
+        super().on_end(span)
 
 
 class Tracing:
@@ -51,7 +75,7 @@ class Tracing:
                 endpoint=endpoint, headers=headers or None, timeout=5
             )
         if exporter:
-            self.provider.add_span_processor(BatchSpanProcessor(exporter))
+            self.provider.add_span_processor(PipelineProcessor(exporter))
 
     def __enter__(self) -> Self:
         self.token = _active.set(self)
@@ -137,6 +161,38 @@ class Stage:
 
 
 @contextmanager
+def trace_scope(span: trace.Span | None = None) -> Generator[None]:
+    span = span or trace.get_current_span()
+    current = _current.get()
+    if current:
+        span.set_attributes(current.attributes)
+        yield
+        return
+    runtime = _active.get() or _default
+    attrs = adapter.trace_attributes(
+        runtime.settings.environment if runtime else "development"
+    )
+    key = (
+        runtime.settings.observability.redaction_key.get_secret_value().encode()
+        if runtime
+        else b""
+    )
+    token = _current.set(
+        Trace(span, attrs, Privacy(key, span.get_span_context().trace_id))
+    )
+    span.set_attributes(attrs)
+    try:
+        yield
+    finally:
+        _current.reset(token)
+
+
+def trace_id() -> str | None:
+    context = trace.get_current_span().get_span_context()
+    return trace.format_trace_id(context.trace_id) if context.is_valid else None
+
+
+@contextmanager
 def stage(
     name: str, *, kind: Literal["span", "generation"] = "span", model: str | None = None
 ) -> Generator[Stage]:
@@ -147,30 +203,11 @@ def stage(
     with tracer.start_as_current_span(
         name, record_exception=False, set_status_on_exception=False
     ) as span:
-        current = _current.get()
-        token = None
-        if current is None:
-            current = Trace(
-                span,
-                adapter.trace_attributes(
-                    runtime.settings.environment if runtime else "development"
-                ),
-                Privacy(
-                    runtime.settings.observability.redaction_key.get_secret_value().encode()
-                    if runtime
-                    else b"",
-                    span.get_span_context().trace_id,
-                ),
-            )
-            token = _current.set(current)
-        span.set_attributes(current.attributes)
-        adapter.observation(span, kind, model)
-        try:
-            yield Stage(span)
-            span.set_status(trace.StatusCode.OK)
-        except BaseException:
-            span.set_status(trace.StatusCode.ERROR)
-            raise
-        finally:
-            if token:
-                _current.reset(token)
+        with trace_scope(span):
+            adapter.observation(span, kind, model)
+            try:
+                yield Stage(span)
+                span.set_status(trace.StatusCode.OK)
+            except BaseException:
+                span.set_status(trace.StatusCode.ERROR)
+                raise

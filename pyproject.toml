@@ -11,6 +11,8 @@ dependencies = [
     "httpx==0.28.1",
     "neo4j>=6.0,<7",
     "opentelemetry-api>=1.31,<2",
+    "opentelemetry-instrumentation-fastapi>=0.52b0,<1",
+    "opentelemetry-instrumentation-httpx>=0.52b0,<1",
     "opentelemetry-exporter-otlp-proto-http>=1.31,<2",
     "opentelemetry-sdk>=1.31,<2",
     "pydantic==2.12.5",

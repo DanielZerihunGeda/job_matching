@@ -44,3 +44,7 @@ def otlp_options(config: ObservabilitySettings) -> tuple[str | None, dict[str, s
         "Authorization": "Basic " + b64encode(credentials.encode()).decode(),
         "x-langfuse-ingestion-version": "4",
     }
+
+
+def is_trace_key(key: str) -> bool:
+    return key.startswith("langfuse.trace.") or key == "langfuse.environment"

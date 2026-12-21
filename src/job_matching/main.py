@@ -27,6 +27,7 @@ from job_matching.repositories import IngestionRepository
 from job_matching.security.body_limit import RequestBodyLimitMiddleware
 from job_matching.security.clamav import ClamAVClient
 from job_matching.services.matching import CandidateMatchingService
+from job_matching.tracing.http import instrument
 
 
 def create_app(
@@ -41,7 +42,7 @@ def create_app(
 ) -> FastAPI:
     resolved = settings or get_settings()
     configure_logging()
-    configure_tracing(resolved)
+    tracing = configure_tracing(resolved)
     application = FastAPI(
         title=resolved.name,
         version=resolved.version,
@@ -77,6 +78,7 @@ def create_app(
     )
     application.add_middleware(WideEventMiddleware, settings=resolved)
     application.include_router(api_router)
+    instrument(application, tracing.provider)
     return application
 
 

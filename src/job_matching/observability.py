@@ -18,7 +18,8 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from job_matching.core.config import Settings
-from job_matching.tracing import configure_tracing
+from job_matching.tracing import configure_tracing, set_trace, trace_scope
+from job_matching.tracing import trace_id as current_trace_id
 
 logger = logging.getLogger("job_matching")
 audit_logger = logging.getLogger("job_matching.security_audit")
@@ -241,7 +242,7 @@ class WideEventMiddleware:
         request_id = headers.get("x-request-id")
         if request_id is None or not _SAFE_ID.fullmatch(request_id):
             request_id = str(uuid4())
-        trace_id = _trace_id(headers.get("traceparent")) or uuid4().hex
+        trace_id = current_trace_id() or uuid4().hex
         state = scope.setdefault("state", {})
         state["request_id"] = request_id
         state["trace_id"] = trace_id
@@ -269,7 +270,13 @@ class WideEventMiddleware:
             await send(message)
 
         try:
-            await self.app(scope, receive, observe_send)
+            with trace_scope():
+                if scope["method"] == "POST":
+                    if scope["path"] == "/api/v1/candidate-ingestions":
+                        set_trace("candidate-ingestion")
+                    elif scope["path"] == "/api/v1/candidate-matches":
+                        set_trace("candidate-match")
+                await self.app(scope, receive, observe_send)
         except BaseException:
             event.update(statusCode=500, outcome="error", errorCode="INTERNAL_ERROR")
             raise
@@ -282,12 +289,6 @@ class WideEventMiddleware:
             )
             logger.info(safe_event(event))
             _current_event.reset(token)
-
-
-def _trace_id(traceparent: str | None) -> str | None:
-    if traceparent and re.fullmatch(r"00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]", traceparent):
-        return traceparent.split("-")[1]
-    return None
 
 
 __all__ = [
