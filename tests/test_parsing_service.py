@@ -68,6 +68,8 @@ async def test_http_provider_sends_openai_compatible_structured_schema() -> None
         nonlocal object_count
         if isinstance(value, dict):
             assert "default" not in value
+            if "$ref" in value:
+                assert set(value) == {"$ref"}
             properties = value.get("properties")
             if isinstance(properties, dict):
                 object_count += 1
@@ -82,6 +84,8 @@ async def test_http_provider_sends_openai_compatible_structured_schema() -> None
                 collect_formats(child)
 
     collect_formats(request_schema)
+    candidate = request_schema["properties"]["candidate"]
+    assert candidate["description"] and "full_name" in candidate["required"]
     assert "uri" not in formats
     assert "date" in formats and "uuid" not in formats
     assert object_count > 1
@@ -204,3 +208,153 @@ async def test_location_in_snapshot_requires_resolvable_country(country, expecte
         [expected] if expected else []
     )
     assert bool(result.validation_warnings) == (expected is None)
+
+
+async def _parse_http_error(response, capture=True):
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    from job_matching.tracing import Tracing
+    from tests.test_tracing import settings
+
+    llm = LLMSettings(endpoint="https://api.openai.test/v1/chat/completions")
+    spans = InMemorySpanExporter()
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: response)
+    ) as client:
+        service = ResumeParsingService(llm, HTTPStructuredResumeLLM(llm, client))
+        with Tracing(settings(capture), spans), pytest.raises(IngestionError) as caught:
+            await service.parse(
+                trusted_text="Synthetic resume",
+                candidate_id=uuid4(),
+                telegram_id=1,
+                document_id=uuid4(),
+            )
+    (span,) = spans.get_finished_spans()
+    return caught.value, span
+
+
+@pytest.mark.parametrize("capture", [True, False])
+async def test_schema_rejection_reports_generation_error(capture):
+    response = httpx.Response(
+        400,
+        headers={"x-request-id": "req_schema_test"},
+        json={
+            "error": {
+                "type": "invalid_request_error",
+                "code": "invalid_json_schema",
+                "param": "response_format",
+                "message": "Invalid schema for response_format 'candidate_profile': "
+                "In context=('properties', 'roles'), 'maxItems' is not permitted.",
+            }
+        },
+    )
+
+    failure, span = await _parse_http_error(response, capture)
+    assert span.name == "llm.structured_parse"
+    assert failure.code.value == "LLM_SCHEMA_REJECTED"
+    assert not failure.retryable
+    assert span.attributes["errorCode"] == "LLM_SCHEMA_REJECTED"
+    assert span.attributes["http.response.status_code"] == 400
+    assert span.attributes["outcome"] == "error"
+    assert span.attributes["retryable"] is False
+    assert (
+        "LLM_SCHEMA_REJECTED" in span.attributes["langfuse.observation.status_message"]
+    )
+    if capture:
+        metadata = "langfuse.observation.metadata."
+        assert (
+            json.loads(span.attributes[metadata + "provider_request_id"])
+            == "req_schema_test"
+        )
+        error = json.loads(span.attributes[metadata + "provider_error"])
+        assert error["schema_name"] == "candidate_profile"
+        assert error["code"] == "invalid_json_schema"
+        assert error["param"] == "response_format"
+        assert error["type"] == "invalid_request_error"
+        assert "roles" in error["message"] and "maxItems" in error["message"]
+    else:
+        assert "req_schema_test" not in str(span.attributes)
+        assert "maxItems" not in str(span.attributes)
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected", "retryable"),
+    [
+        (
+            400,
+            {
+                "error": {
+                    "code": None,
+                    "param": "response_format",
+                    "message": "Invalid schema for response_format 'candidate_profile': "
+                    "In context=('properties','candidate'), $ref cannot have keywords {'description'}. "
+                    "PrivateEcho user@example.com sk-secret",
+                }
+            },
+            ErrorCode.LLM_SCHEMA_REJECTED,
+            False,
+        ),
+        (
+            422,
+            {"error": {"code": "invalid_json_schema"}},
+            ErrorCode.LLM_SCHEMA_REJECTED,
+            False,
+        ),
+        (
+            400,
+            {"error": {"param": "temperature", "message": "PrivateEcho"}},
+            ErrorCode.LLM_REQUEST_REJECTED,
+            False,
+        ),
+        (
+            400,
+            {
+                "error": {
+                    "param": "response_format",
+                    "message": "json_schema is unsupported for this model",
+                }
+            },
+            ErrorCode.LLM_REQUEST_REJECTED,
+            False,
+        ),
+        (
+            401,
+            {"error": {"message": "Invalid key sk-secret", "code": "sk-secret"}},
+            ErrorCode.LLM_REQUEST_REJECTED,
+            False,
+        ),
+        (408, {}, ErrorCode.LLM_TIMEOUT, True),
+        (409, {}, ErrorCode.LLM_UNAVAILABLE, True),
+        (
+            429,
+            {"error": {"code": "invalid_json_schema"}},
+            ErrorCode.LLM_RATE_LIMITED,
+            True,
+        ),
+        (503, None, ErrorCode.LLM_UNAVAILABLE, True),
+    ],
+)
+async def test_structured_output_http_errors_are_safe(
+    status, body, expected, retryable
+):
+    response = (
+        httpx.Response(status, json=body)
+        if body is not None
+        else httpx.Response(status, text="PrivateEcho gateway failure")
+    )
+    failure, span = await _parse_http_error(response)
+    assert failure.code == expected
+    assert failure.retryable is retryable
+    assert span.attributes["errorCode"] == expected.value
+    assert span.attributes["retryable"] is retryable
+    assert span.attributes["http.response.status_code"] == status
+    assert not span.status.is_ok
+    assert not span.events
+    for secret in ("PrivateEcho", "user@example.com", "sk-secret"):
+        assert secret not in str(span.attributes)
+        assert secret not in failure.diagnostic
+    if status == 400 and expected == ErrorCode.LLM_SCHEMA_REJECTED:
+        reason = span.attributes["langfuse.observation.status_message"]
+        assert "candidate" in reason and "$ref" in reason and "description" in reason

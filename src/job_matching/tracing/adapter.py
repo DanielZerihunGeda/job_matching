@@ -30,6 +30,11 @@ def observation(span: trace.Span, kind: str, model: str | None) -> None:
         span.set_attribute("gen_ai.request.model", model)
 
 
+def error_status(span: trace.Span, message: str) -> None:
+    span.set_attribute(OBSERVATION + "level", "ERROR")
+    span.set_attribute(OBSERVATION + "status_message", message)
+
+
 def usage(span: trace.Span, inputs: int | None, outputs: int | None) -> None:
     for key, count in (("input", inputs), ("output", outputs)):
         if isinstance(count, int):

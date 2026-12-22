@@ -16,6 +16,7 @@ from job_matching.domain import ErrorCode, IngestionError
 from job_matching.schemas import ParsedProfile
 from job_matching.schemas.extraction import CVExtraction, to_parsed_profile
 from job_matching.services.cv_validation import CVValidator, envelope_errors
+from job_matching.services.structured_errors import check_provider_response
 from job_matching.tracing import (
     DocumentText,
     Stage,
@@ -38,6 +39,13 @@ def openai_structured_output_schema(schema: dict[str, Any]) -> dict[str, Any]:
                 value["anyOf"] = value.pop("oneOf")
             if value.get("format") == "uri":
                 value.pop("format")
+            # Strict outputs require a bare reference. Inline annotated fields
+            # so their descriptions survive without becoming siblings of $ref.
+            ref = value.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/") and len(value) > 1:
+                definition = provider_schema["$defs"][ref.removeprefix("#/$defs/")]
+                value.pop("$ref")
+                value.update({**deepcopy(definition), **value})
             properties = value.get("properties")
             if isinstance(properties, dict):
                 value["required"] = list(properties)
@@ -182,11 +190,7 @@ class OpenAIStructuredOutputClient:
                         },
                     },
                 )
-            if response.status_code == 429:
-                raise IngestionError(ErrorCode.LLM_RATE_LIMITED, True)
-            if response.status_code >= 500:
-                raise IngestionError(ErrorCode.LLM_UNAVAILABLE, True)
-            response.raise_for_status()
+                check_provider_response(response, call, schema_name, schema)
             data = response.json()
             content = data["choices"][0]["message"]["content"]
             payload = json.loads(content) if isinstance(content, str) else content

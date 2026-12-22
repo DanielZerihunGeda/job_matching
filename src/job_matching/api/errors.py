@@ -21,6 +21,8 @@ _MESSAGES = {
     ErrorCode.PERSISTENCE_FAILURE: "The submission could not be durably accepted.",
     ErrorCode.LLM_INVALID_OUTPUT: "The job description could not be converted to a valid search intent.",
     ErrorCode.LLM_UNAVAILABLE: "The language model service is unavailable.",
+    ErrorCode.LLM_SCHEMA_REJECTED: "The language model service rejected the response schema.",
+    ErrorCode.LLM_REQUEST_REJECTED: "The language model service rejected the request.",
     ErrorCode.LLM_TIMEOUT: "The language model service timed out.",
     ErrorCode.EMBEDDING_UNAVAILABLE: "The embedding service is unavailable.",
     ErrorCode.EMBEDDING_TIMEOUT: "The embedding service timed out.",
@@ -38,6 +40,8 @@ async def ingestion_error_handler(
     status = 503 if exc.retryable else 422
     if exc.code == ErrorCode.MALWARE_DETECTED:
         status = 400
+    elif exc.code in (ErrorCode.LLM_SCHEMA_REJECTED, ErrorCode.LLM_REQUEST_REJECTED):
+        status = 502
     enrich_event(outcome="rejected", errorCode=exc.code.value, retryable=exc.retryable)
     metrics.increment(
         "uploads_total",

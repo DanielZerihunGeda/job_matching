@@ -339,6 +339,8 @@ async def test_candidate_match_endpoint_requires_auth_and_filters_response() -> 
     ("code", "retryable", "status"),
     [
         (ErrorCode.LLM_INVALID_OUTPUT, False, 422),
+        (ErrorCode.LLM_SCHEMA_REJECTED, False, 502),
+        (ErrorCode.LLM_REQUEST_REJECTED, False, 502),
         (ErrorCode.LLM_UNAVAILABLE, True, 503),
         (ErrorCode.EMBEDDING_UNAVAILABLE, True, 503),
         (ErrorCode.NEO4J_UNAVAILABLE, True, 503),

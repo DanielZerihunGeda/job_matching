@@ -175,6 +175,18 @@ Configuration groups:
 | `GET /api/v1/health/ready` | Bearer token | Readiness with full dependency status |
 | `GET /api/v1/health/metrics` | Bearer token | Prometheus metrics |
 
+For structured-output failures, inspect `llm.structured_parse` or `llm.search_intent`
+in Langfuse. The span shows the provider HTTP status, `errorCode` and `retryable`.
+`LLM_SCHEMA_REJECTED` means the provider rejected the requested schema before
+generation. Check the schema before resubmitting. `LLM_REQUEST_REJECTED` covers
+other permanent request failures. Neither triggers a worker retry. Both return
+HTTP 502 for synchronous matching.
+
+With `OBSERVABILITY_CAPTURE_PAYLOADS=true`, check `provider_error` in the span
+metadata for the schema name, recognized provider fields and a sanitized
+summary of the schema issue. Use `provider_request_id` when available to
+correlate the rejection. The raw error body stays out of traces.
+
 ### Candidate Ingestion
 
 | Endpoint | Auth | Description |

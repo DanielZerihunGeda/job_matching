@@ -223,6 +223,17 @@ class Stage:
     def counts(self, **counts: int) -> None:
         self._span.set_attributes(counts)
 
+    def provider_error(
+        self, code: str, status: int, retryable: bool, reason: str | None = None
+    ) -> None:
+        self.outcome("error", code)
+        self._span.set_attribute("http.response.status_code", status)
+        self._span.set_attribute("retryable", retryable)
+        message = f"{code} (HTTP {status})"
+        if self.capturing and reason:
+            message += " — " + self._encode("status_message", reason)
+        adapter.error_status(self._span, message)
+
     def metadata(self, **values: object) -> None:
         for key, value in values.items():
             self._payload("metadata." + key, value)
