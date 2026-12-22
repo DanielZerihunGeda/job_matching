@@ -43,7 +43,8 @@ _CONTACT = re.compile(
     r"(?P<EMAIL>(?<![\w.+%-])[\w.+%-]+@[\w.-]+\.[a-z]{2,})"
     r"|(?P<URL>\b(?:https?://|www\.|(?:[\w-]{1,63}\.){1,10}(?:[a-z]{2,63}(?=/)|com|net|org|io|dev|me|co|et|design|test)\b)[^\s<>\"']*)"
     r"|(?P<TELEGRAM>(?<!\w)@[a-z]\w{4,}|\btelegram[ _-]*(?:user[ _-]*)?(?:id)?[\s:=#(]*-?\d+\)?)"
-    r"|(?P<DATE>\b\d{4}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?\b)"
+    r"|(?P<DATE>\b[12]\d{3}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?\b"
+    r"(?!-(?![12]\d{3}-\d{2}\b)\d))"
     r"|(?P<PHONE>(?<!\w)\+?\(?(?:\d[() .\t\u00a0\u202f‐‑–-]*){6,18}\d(?!\w))",
     re.IGNORECASE,
 )
@@ -96,9 +97,15 @@ class Privacy:
             return _truncate(masked, value, min(2000, len(masked)))
         return masked
 
-    def _mask(self, value: Any, kind: str | None = None, candidate: bool = False) -> Any:
+    def _mask(
+        self, value: Any, kind: str | None = None, candidate: bool = False
+    ) -> Any:
         if isinstance(value, BaseModel):
-            candidate = candidate or type(value).__name__ in {"Candidate","LLMCandidate","SafeCandidate"}
+            candidate = candidate or type(value).__name__ in {
+                "Candidate",
+                "LLMCandidate",
+                "SafeCandidate",
+            }
             value = value.model_dump(mode="json")
         elif is_dataclass(value) and not isinstance(value, type):
             value = asdict(value)
@@ -115,11 +122,18 @@ class Privacy:
                 }:
                     continue
                 result[self._text(str(key))] = self._mask(
-                    item, kind or ("NAME" if candidate and field in {"name","fullname"} else _FIELDS.get(field)), field=="candidate"
+                    item,
+                    kind
+                    or (
+                        "NAME"
+                        if candidate and field in {"name", "fullname"}
+                        else _FIELDS.get(field)
+                    ),
+                    field == "candidate",
                 )
             return result
         if isinstance(value, (list, tuple)):
-            return [self._mask(item, kind,candidate) for item in value]
+            return [self._mask(item, kind, candidate) for item in value]
         if value is None:
             return None
         if kind:
@@ -132,9 +146,11 @@ class Privacy:
 
     def __call__(self, value: object, field: str = "") -> str:
         field = field.replace("_", "").casefold()
-        kind = "NAME" if field=="fullname" else _FIELDS.get(field)
+        kind = "NAME" if field == "fullname" else _FIELDS.get(field)
         encoded = json.dumps(
-            self._mask(value, kind,field=="candidate"), ensure_ascii=False, separators=(",", ":")
+            self._mask(value, kind, field == "candidate"),
+            ensure_ascii=False,
+            separators=(",", ":"),
         )
         data = encoded.encode()
         if len(data) <= MAX_BYTES:

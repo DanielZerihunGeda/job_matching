@@ -16,6 +16,7 @@ from job_matching.schemas.extraction import (
     CVSkill,
 )
 from job_matching.schemas.profile import LLMCandidate, ProfileModel
+from job_matching.services.aliases import get_default_alias_resolver
 from job_matching.services.normalization import normalize_text
 
 
@@ -137,12 +138,22 @@ class CVValidator:
                 )
                 if value:
                     setattr(candidate, field, getattr(value, field))
+        location = None
+        if payload.get("location") is not None:
+            location = self.item(CVLocation, payload["location"], "location")
+            if location:
+                country = get_default_alias_resolver().resolve(
+                    "country", location.country
+                )
+                if country.canonical_display:
+                    location.country = country.canonical_display
+                else:
+                    self.drop("location.country", "expected a recognized country")
+                    location = None
         return CVExtraction(
             schema_version=payload["schema_version"],
             candidate=candidate,
-            location=self.item(CVLocation, payload["location"], "location")
-            if payload.get("location") is not None
-            else None,
+            location=location,
             skills=self.children(payload, "", "", "skills", CVSkill),
             roles=self.children(payload, "", "", "roles", CVRole),
             projects=self.children(payload, "", "", "projects", CVProject),

@@ -395,3 +395,38 @@ def test_numeric_experience_contract_is_typed_not_unbounded_dict() -> None:
     assert requirement.raw_value.minimum_years == 4
     with pytest.raises(ValidationError):
         ExperienceRequirement.model_validate({**requirement.model_dump(by_alias=True), "rawValue": {"minimumYears": 4, "mystery": True}})
+
+
+@pytest.mark.parametrize("engagement",["full-time","contract","part-time","self-employed","freelance","internship"])
+async def test_any_period_can_satisfy_an_engagement_requirement(engagement):
+    raw = raw_intent([text_requirement("employment_type", engagement)])
+    resolver = SearchIntentResolver(get_default_alias_resolver())
+    plan = compile_search_plan(resolver.resolve(raw))
+    service = object.__new__(CandidateMatchingService)
+    result = service._score(
+        plan, [facts("a", roles=[{"engagementTypes": ["contract", engagement]}])], {}, 0
+    )
+    assert result[0].final_score == 1
+
+
+async def test_search_reports_configured_normalizer_version():
+    from job_matching.core.config import Neo4jSettings
+
+    graph = Neo4jSettings(levenshtein_threshold=0.95, project_cosine_threshold=0.9)
+    repository = CandidateMatchRepository(
+        AliasLookupConnector([]), candidate_set_limit=5, settings=graph
+    )
+    decision = await repository.resolve_alias("skill", "JS")
+    resolver = SearchIntentResolver(
+        get_default_alias_resolver(), normalizer_version=graph.normalizer_version
+    )
+    plan = compile_search_plan(
+        resolver.resolve_with_alias_resolutions(
+            raw_intent([text_requirement("skill", "JS")]), {0: decision}
+        )
+    )
+    assert (
+        decision.normalizer_version
+        == plan.normalizer_version
+        == graph.normalizer_version
+    )

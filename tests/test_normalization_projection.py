@@ -2,8 +2,7 @@
 
 from job_matching.db.neo4j_schema import CONSTRAINTS, INDEXES, vector_indexes
 from job_matching.services.normalization import (
-    ResolutionCandidate,
-    choose_fuzzy,
+    best_match,
     levenshtein_similarity,
     normalize_text,
 )
@@ -19,24 +18,17 @@ def test_levenshtein_threshold_below_equal_and_above() -> None:
     assert levenshtein_similarity("abcd", "abxy") == 0.5
     assert levenshtein_similarity("abcd", "abcx") == 0.75
     assert levenshtein_similarity("abcd", "abcd") == 1.0
-    assert (
-        choose_fuzzy(
-            "abcd", [ResolutionCandidate("equal", "abcx")], threshold=0.75
-        ).entity_id
-        == "equal"
+    assert best_match("abcd", [("equal", "abcx", [])], threshold=0.75) == (
+        "equal",
+        0.75,
     )
-    assert (
-        choose_fuzzy("abcd", [ResolutionCandidate("below", "abxy")]).entity_id is None
-    )
+    assert best_match("abcd", [("below", "abxy", [])]) == (None, 0.5)
 
 
 def test_equal_fuzzy_scores_tie_break_by_stable_id() -> None:
-    decision = choose_fuzzy(
-        "abc",
-        [ResolutionCandidate("z", "abd"), ResolutionCandidate("a", "abd")],
-        threshold=0.5,
+    assert (
+        best_match("abc", [("z", "aba", []), ("a", "abd", [])], threshold=0.5)[0] == "a"
     )
-    assert decision.entity_id == "a"
 
 
 def test_every_merge_target_has_constraint_and_projection_has_all_relationships() -> (
@@ -53,7 +45,7 @@ def test_every_merge_target_has_constraint_and_projection_has_all_relationships(
         ("Location", "locationId"),
         ("Certification", "certificationId"),
     ]:
-        assert f"{label.lower()}_{key.replace('Id', '_id').lower()}" or label in schema
+        assert f"REQUIRE n.{key} IS UNIQUE" in schema
         assert f":{label}" in schema
         assert f"{{{key}:" in PROJECTION_QUERY
     for relationship in [

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from math import isfinite
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID, uuid5
 
 from pydantic import (
@@ -103,7 +103,7 @@ class Project(EmbeddingFields):
     project_id: UUID | None = None
     name: ShortText
     project_type: ProjectKind = None
-    description: str | None = Field(default=None, max_length=10_000)
+    description: str | None = Field(default=None, max_length=300)
     start_date: date | None = None
     end_date: date | None = None
 
@@ -144,8 +144,7 @@ class Certification(Aliased):
     issuer: Annotated[ShortText | None, BeforeValidator(issuer_name)] = None
 
 
-class CandidateRole(ProfileModel):
-    role_ref: LocalId
+class ExperiencePeriod(ProfileModel):
     from_date: date | None = None
     to_date: date | None = None
     is_current: bool = False
@@ -159,6 +158,10 @@ class CandidateRole(ProfileModel):
         if self.is_current and self.to_date is not None:
             raise ValueError("current employment cannot have to_date")
         return self
+
+
+class CandidateRole(ExperiencePeriod):
+    role_ref: LocalId
 
 
 class RoleOrganization(ProfileModel):
@@ -218,7 +221,7 @@ class CandidateCertification(ProfileModel):
 
 
 class GraphFacts[T](ProfileModel):
-    schema_version: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")
+    schema_version: Literal["candidate-profile-v2"]
     candidate: T
     roles: list[Role] = Field(default_factory=list, max_length=100)
     organizations: list[Organization] = Field(default_factory=list, max_length=100)
@@ -316,6 +319,12 @@ ProfileFacts = GraphFacts[LLMCandidate]
 
 class ParsedProfile(GraphFacts[Candidate]):
     @classmethod
+    def from_snapshot(cls, envelope: dict[str, Any]) -> ParsedProfile:
+        facts = dict(envelope)
+        facts.pop("validation_warnings", None)
+        return cls.model_validate(facts)
+
+    @classmethod
     def from_facts(
         cls,
         payload: ProfileFacts,
@@ -330,12 +339,9 @@ class ParsedProfile(GraphFacts[Candidate]):
             "candidate_id": candidate_id,
             "telegram_id": telegram_id,
         }
-        for field, key in (("roles", "role_id"), ("projects", "project_id")):
-            for item in data[field]:
-                item[key] = item.get(key) or uuid5(
-                    candidate_id, f"{document_id}:{field}:{item['local_id']}"
-                )
         for field, key in (
+            ("roles", "role_id"),
+            ("projects", "project_id"),
             ("organizations", "organization_id"),
             ("skills", "skill_id"),
             ("languages", "language_id"),

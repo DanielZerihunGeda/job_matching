@@ -24,10 +24,16 @@ from job_matching.services.aliases import AliasResolver, get_default_alias_resol
 from job_matching.services.experience import (
     READ_PROJECTS,
     READ_ROLES,
+    ProjectionContext,
     resolve_projects,
     resolve_roles,
 )
-from job_matching.services.graph_resolution import Node, SharedResolution, key_for
+from job_matching.services.graph_resolution import (
+    Node,
+    Pages,
+    SharedResolution,
+    key_for,
+)
 from job_matching.tracing import register_name, set_trace, stage
 
 _SHARED = {
@@ -42,8 +48,34 @@ _SHARED = {
 def _lookup(label: str) -> str:
     return f"""CYPHER 25
 MATCH (n:{label}) USING INDEX n:{label}(canonicalKey)
-WHERE n.canonicalKey IS NOT NULL
-RETURN properties(n) AS node"""
+WHERE n.canonicalKey > $after
+RETURN n{{.{label.lower()}Id,.name,.canonicalKey,.aliases,.issuer,.country,.city}} AS node
+ORDER BY n.canonicalKey LIMIT $limit"""
+
+
+def _candidate_pages(tx: Any, label: str, limit: int, writes: dict[str, Node]) -> Pages:
+    """Keyset pagination keeps the global best eligible even beyond the first page."""
+    key = label.lower() + "Id"
+    first = None
+
+    async def pages():
+        nonlocal first
+        after = ""
+        while True:
+            if after or first is None:
+                result = await tx.run(_lookup(label), after=after, limit=limit)
+                rows = [record["node"] async for record in result]
+                if not after:
+                    first = rows
+            else:
+                rows = first
+            yield {row[key]: row for row in rows if row[key] not in writes}
+            if len(rows) < limit:
+                break
+            after = rows[-1]["canonicalKey"]
+        yield {k: v["props"] for k, v in writes.items()}
+
+    return pages
 
 
 def _shared_write(label: str, collection: str) -> str:
@@ -58,8 +90,12 @@ CALL () {{
   WITH row
   MATCH (n:{label} {{{key}: row.props.{key}}})
   SET n.lastSnapshotId=$snapshotId, n.normalizerVersion=$normalizerVersion,
-      n.aliases=reduce(acc=coalesce(n.aliases,[]), a IN row.props.aliases | CASE WHEN a IN acc THEN acc ELSE acc+a END),
-      n.normalizedAliases=reduce(acc=coalesce(n.normalizedAliases,[]), a IN row.props.normalizedAliases | CASE WHEN a IN acc THEN acc ELSE acc+a END)
+      n.resolutionMethod=row.props.resolutionMethod,n.resolutionScore=row.props.resolutionScore,
+      n.resolutionThreshold=row.props.resolutionThreshold
+  WITH n,row,[i IN range(0,size(row.props.normalizedAliases)-1)
+      WHERE NOT row.props.normalizedAliases[i] IN coalesce(n.normalizedAliases,[])] AS added
+  SET n.aliases=coalesce(n.aliases,[])+[i IN added | row.props.aliases[i]],
+      n.normalizedAliases=coalesce(n.normalizedAliases,[])+[i IN added | row.props.normalizedAliases[i]]
   RETURN count(*) AS {collection}Processed
 }}"""
 
@@ -224,12 +260,6 @@ class CandidateGraphProjector:
     async def project(
         self, profile: ParsedProfile, *, snapshot_id: UUID, projection_version: str
     ) -> ProjectionResult:
-        register_name(profile.candidate.full_name)
-        set_trace(
-            projection_version=projection_version,
-            normalizer_version=self.settings.normalizer_version,
-            alias_catalog_version=self.aliases.catalog.catalog_version,
-        )
 
         @unit_of_work(
             timeout=self.settings.query_timeout_seconds,
@@ -237,7 +267,14 @@ class CandidateGraphProjector:
         )
         async def transaction(tx: Any) -> ProjectionResult:
             conflict = await tx.run(
-                "CYPHER 25 MATCH (candidate:Candidate {telegramId:$telegramId}) RETURN candidate.candidateId AS candidateId,$snapshot IN coalesce(candidate.projectedSnapshots,[]) AS projected LIMIT 1",
+                # Lock before reading snapshot history or allocating candidate-owned IDs.
+                """CYPHER 25
+                MERGE (c:Candidate {telegramId:$telegramId})
+                ON CREATE SET c.candidateId=$candidateId
+                SET c.candidateId=c.candidateId
+                RETURN c.candidateId AS candidateId,
+                       $snapshot IN coalesce(c.projectedSnapshots,[]) AS projected""",
+                candidateId=str(profile.candidate.candidate_id),
                 snapshot=str(snapshot_id),
                 telegramId=profile.candidate.telegram_id,
             )
@@ -277,6 +314,11 @@ class CandidateGraphProjector:
         try:
             with stage("neo4j.project", kind="chain") as projection:
                 async with self.connector.session(access_mode="WRITE") as session:
+                    set_trace(
+                        projection_version=projection_version,
+                        normalizer_version=self.settings.normalizer_version,
+                        alias_catalog_version=self.aliases.catalog.catalog_version,
+                    )
                     register_name(profile.candidate.full_name)
                     projection.input(profile)
                     try:
@@ -325,6 +367,7 @@ class CandidateGraphProjector:
             profile, snapshot_id, projection_version, self.settings.normalizer_version
         )
         parameters["owner"] = str(profile.candidate.candidate_id)
+        parameters.update(after="", limit=self.settings.fuzzy_candidate_limit)
         operators = set()
         for query in (
             PROJECTION_QUERY,
@@ -373,11 +416,12 @@ class CandidateGraphProjector:
             if not items:
                 continue
             key = label.lower() + "Id"
-            result = await tx.run(_lookup(label))
-            nodes = {row["node"][key]: row["node"] async for row in result}
-            writes = {}
+            writes: dict[str, Node] = {}
+            pages = _candidate_pages(
+                tx, label, self.settings.fuzzy_candidate_limit, writes
+            )
             for item in items:
-                node, new = shared.resolve(item, nodes)
+                node, new = await shared.resolve(item, pages)
                 node_id = node[key]
                 refs[label][item.local_id] = node_id
                 writes.setdefault(node_id, {"props": node, "create": new})
@@ -416,10 +460,7 @@ class CandidateGraphProjector:
             }
             for r in profile.candidate_certifications
         ]
-        await resolve_roles(
-            tx, profile, refs, params, self.aliases, self.settings.levenshtein_threshold
-        )
-        await resolve_projects(
-            tx, profile, refs, params, self.settings.project_cosine_threshold
-        )
+        context = ProjectionContext(tx, profile, refs, params)
+        await resolve_roles(context, self.aliases, self.settings.levenshtein_threshold)
+        await resolve_projects(context, self.settings.project_cosine_threshold)
         return reused, created

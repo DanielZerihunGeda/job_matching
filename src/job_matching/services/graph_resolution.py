@@ -1,5 +1,6 @@
 """Resolve snapshot-local names against graph nodes and earlier items of this CV."""
 
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
@@ -20,11 +21,13 @@ from job_matching.services.normalization import (
 from job_matching.tracing import stage
 
 type Node = dict[str, Any]
+type Pages = Callable[[], AsyncIterator[dict[str, Node]]]
 type Shared = Certification | Language | Location | Organization | Skill
 
 
 def key_for(domain: str, name: str) -> str:
-    return domain + ":" + (normalize_text(name).replace(" ", "-") or name.casefold())
+    key = domain + ":" + (normalize_text(name).replace(" ", "-") or name.casefold())
+    return key if len(key) <= 160 else f"{domain}:{uuid5(NAMESPACE_URL, key)}"
 
 
 def conventional_aliases(
@@ -130,7 +133,9 @@ class SharedResolution:
         return {
             **extra,
             label.lower() + "Id": node_id,
-            "canonicalKey": canonical,
+            "canonicalKey": canonical
+            if len(canonical) <= 160
+            else label.lower() + ":" + node_id,
             "name": name,
             "normalizedName": normalize_text(name),
             "aliases": aliases,
@@ -139,7 +144,43 @@ class SharedResolution:
             "lookupBucket": label,
         }
 
-    def resolve(self, item: Shared, nodes: dict[str, Node]) -> tuple[Node, bool]:
+    async def _best(
+        self,
+        pages: Pages,
+        value: str,
+        field: str,
+        comparisons: list[Node] | None,
+        *,
+        primary: tuple[str, str] | None = None,
+    ) -> tuple[Node | None, float]:
+        best_id = None
+        best = None
+        score = 0.0
+        async for page in pages():
+            choices = (
+                (
+                    k,
+                    v.get(field) or "",
+                    (v.get("aliases") or []) if field in {"city", "name"} else [],
+                )
+                for k, v in page.items()
+                if (primary is None or normalize_text(v.get(primary[0])) == primary[1])
+                and (field != "city" or bool(v.get("city")) == bool(value))
+                and (field != "issuer" or bool(v.get("issuer")) == bool(value))
+            )
+            candidate, similarity = best_match(
+                value, choices, self.threshold, comparisons=comparisons
+            )
+            if candidate and (
+                similarity > score
+                or (similarity == score and (best_id is None or candidate < best_id))
+            ):
+                best_id = candidate
+                best = page[candidate]
+            score = max(score, similarity)
+        return best, score
+
+    async def resolve(self, item: Shared, pages: Pages) -> tuple[Node, bool]:
         label = type(item).__name__
         id_key = label.lower() + "Id"
         observed = (
@@ -148,62 +189,52 @@ class SharedResolution:
         with stage("neo4j.entity_resolution") as call:
             incoming = self.describe(item)
             call.input({"label": label, "item": item, "threshold": self.threshold})
-            pool = nodes
             steps: Node = {}
+            primary = None
             if isinstance(item, (Location, Certification)):
                 field = "country" if isinstance(item, Location) else "issuer"
-                primary = incoming.get(field) or ""
-                compared = []
-                winner, score = best_match(
-                    primary,
-                    ((k, v.get(field) or "", []) for k, v in nodes.items()),
-                    self.threshold,
-                    comparisons=compared,
-                )
-                steps[field] = {"value": primary, "score": score, "compared": compared}
-                pool = {
-                    k: v
-                    for k, v in nodes.items()
-                    if winner
-                    and normalize_text(v.get(field))
-                    == normalize_text(nodes[winner].get(field))
-                }
-                if isinstance(item, Location):
-                    pool = {
-                        k: v
-                        for k, v in pool.items()
-                        if bool(v.get("city")) == bool(item.city)
-                    }
-            compared = []
+                value = incoming.get(field) or ""
+                compared = [] if call.capturing else None
+                first, score = await self._best(pages, value, field, compared)
+                steps[field] = {"value": value, "score": score, "compared": compared}
+                if first is not None:
+                    # A new city or credential inherits the resolved parent even
+                    # when it has no second-stage match.
+                    value = first.get(field) or ""
+                    incoming = self.describe(
+                        item.model_copy(update={field: value or None})
+                    )
+                primary = (field, normalize_text(value))
             key = "city" if isinstance(item, Location) else "name"
-            chosen, score = best_match(
-                incoming.get(key) or "",
-                ((k, v.get(key) or "", v.get("aliases", [])) for k, v in pool.items()),
-                self.threshold,
-                comparisons=compared,
+            compared = [] if call.capturing else None
+            winner, score = await self._best(
+                pages, incoming.get(key) or "", key, compared, primary=primary
             )
-            if chosen is not None:
-                node = nodes[chosen]
+            node = winner or incoming
+            if winner is not None:
                 node["aliases"], node["normalizedAliases"] = conventional_aliases(
                     node["name"],
-                    node.get("aliases", []) + incoming["aliases"],
+                    (node.get("aliases") or []) + incoming["aliases"],
                     self.threshold,
                 )
-            else:
-                node = incoming
-                nodes[node[id_key]] = node
+            method = "fuzzy_reused" if winner else "created_below_threshold"
+            node.update(
+                resolutionMethod=method,
+                resolutionScore=score,
+                resolutionThreshold=self.threshold,
+            )
             call.output(
                 {
                     "label": label,
                     "observed": observed,
                     "normalized": incoming["normalizedName"],
                     "threshold": self.threshold,
-                    "decision": "reused" if chosen else "created",
-                    "method": "fuzzy_reused" if chosen else "created_below_threshold",
+                    "decision": "reused" if winner else "created",
+                    "method": method,
                     "id": node[id_key],
                     "score": score,
                     "compared": compared,
                     **steps,
                 }
             )
-            return node, chosen is None
+            return node, winner is None

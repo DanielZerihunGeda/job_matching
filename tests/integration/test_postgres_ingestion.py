@@ -631,3 +631,86 @@ async def test_concurrent_claims_serialize_candidates_across_lease_expiry(
         assert await processing.complete_outbox(old)
     (new,) = await processing.claim_outbox("e", 2, 60)
     assert new.snapshot_id == snapshots[1] and new.older_projected == int(not terminal)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not os.getenv("TEST_NEO4J_URI"), reason="TEST_NEO4J_URI is not configured"
+)
+async def test_ordered_replay_is_resumable_and_traced(postgres):
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    from job_matching.core.config import Neo4jSettings
+    from job_matching.db import Neo4jConnector
+    from job_matching.db.neo4j_schema import CandidateGraphSchema
+    from job_matching.services.projection import CandidateGraphProjector
+    from job_matching.tracing import Tracing
+    from scripts.candidate_graph import replay
+    from tests.test_tracing import settings
+
+    config = Neo4jSettings(
+        uri=os.getenv("TEST_NEO4J_URI"),
+        username=os.getenv("TEST_NEO4J_USERNAME", "neo4j"),
+        password=os.getenv("TEST_NEO4J_PASSWORD", ""),
+        database=os.getenv("TEST_NEO4J_DATABASE", "neo4j"),
+    )
+    graph = Neo4jConnector(config, environment="testing")
+    await graph.start()
+    try:
+        await CandidateGraphSchema(graph, 1536).apply()
+        jobs = PostgresIngestionRepository(postgres.pool)
+        processing = PostgresProcessingRepository(postgres.pool)
+        telegram = uuid4().int % 8_000_000_000_000_000_000
+        for description in ("Old", "Updated"):
+            await jobs.accept(
+                replace(
+                    command(),
+                    telegram_id=telegram,
+                    source_message_id=description,
+                    idempotency_key=description,
+                )
+            )
+            (claim,) = await jobs.claim_jobs("parser", 1, 60)
+            assert await processing.save_extraction(
+                claim, ExtractionResult("Synthetic", "test", "1", 1)
+            )
+            (claim,) = await jobs.claim_jobs("parser", 1, 60)
+            data = minimal_payload()
+            data["roles"][0]["description"] = description
+            profile = ParsedProfile.from_facts(
+                ProfileFacts.model_validate(data),
+                candidate_id=claim.candidate_id,
+                telegram_id=telegram,
+                document_id=claim.document_id,
+            )
+            await processing.save_parsed(
+                claim,
+                ParsedResult(profile, None, None, None, 0),
+                prompt_version="v2",
+                model_id="test",
+                projection_version=config.schema_version,
+            )
+        projector = CandidateGraphProjector(graph, config)
+        for _ in range(2):
+            spans = InMemorySpanExporter()
+            with Tracing(settings(), spans):
+                assert await replay(postgres, projector) == 2
+            roots = [
+                s for s in spans.get_finished_spans() if s.name == "replay.project"
+            ]
+            assert len({s.context.trace_id for s in roots}) == 2
+            assert [
+                s.attributes["langfuse.trace.metadata.position"] for s in roots
+            ] == ["1", "2"]
+            result = await graph.execute_read(
+                "CYPHER 25 MATCH (:Candidate {telegramId:$id})-[:HAS_EXPERIENCE_IN]->(r:Role) RETURN r.description AS description",
+                {"id": telegram},
+            )
+            assert [r["description"] for r in result.records] == ["Updated"]
+    finally:
+        await graph.close()

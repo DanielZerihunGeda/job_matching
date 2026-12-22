@@ -5,8 +5,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
-from typing import NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
 from job_matching.core.config import normalizer_version
@@ -69,53 +67,6 @@ def levenshtein_similarity(left: str, right: str) -> float:
             )
         previous = current
     return 1.0 - previous[-1] / max(len(left), len(right))
-
-
-@dataclass(frozen=True, slots=True)
-class ResolutionCandidate:
-    entity_id: str
-    normalized_value: str
-
-
-class EntityComparison(NamedTuple):
-    score: float
-    value: str
-    entity_id: str
-
-
-@dataclass(frozen=True, slots=True)
-class ResolutionDecision:
-    entity_id: str | None
-    method: str
-    score: float
-    comparisons: tuple[EntityComparison, ...] = ()
-
-
-def choose_fuzzy(
-    value: str,
-    candidates: Iterable[ResolutionCandidate],
-    threshold: float = FUZZY_THRESHOLD,
-) -> ResolutionDecision:
-    scored = sorted(
-        (
-            EntityComparison(
-                levenshtein_similarity(value, item.normalized_value),
-                item.normalized_value,
-                item.entity_id,
-            )
-            for item in candidates
-        ),
-        key=lambda item: (-item.score, item.entity_id),
-    )
-    if not scored or scored[0].score < threshold:
-        return ResolutionDecision(
-            None,
-            "created_below_threshold",
-            scored[0].score if scored else 0.0,
-            tuple(scored),
-        )
-    best = scored[0]
-    return ResolutionDecision(best.entity_id, "fuzzy_reused", best.score, tuple(scored))
 
 
 _LEVELS = {"intern", "junior", "mid", "senior", "lead", "staff", "principal"}

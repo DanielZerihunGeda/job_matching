@@ -342,6 +342,16 @@ def test_export_failure_does_not_log_exception_content(caplog):
     assert before != metrics.render("test")
 
 
+def test_date_exemption_keeps_local_numbers_private():
+    from job_matching.tracing.privacy import Privacy
+
+    masked = Privacy(b"test", 1)(
+        "0911-12-3456 and 0911-10-11-12 between 2021-06-2023-01"
+    )
+    assert masked.count("[PHONE_") == 2 and "0911" not in masked
+    assert "2021-06-2023-01" in masked
+
+
 def test_entity_names_dates_and_metrics_stay_readable():
     from job_matching.tracing.privacy import Privacy
 

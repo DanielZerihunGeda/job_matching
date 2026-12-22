@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, LiteralString, cast
 
 from job_matching.db.neo4j import Neo4jConnector
 
@@ -60,6 +60,7 @@ def vector_indexes(dimensions: int) -> tuple[str, str]:
         f"`vector.dimensions`: {dimensions}, "
         "`vector.similarity_function`: 'cosine'}}",
     )
+
 
 REQUIRED_SCHEMA_NAMES: Final[frozenset[str]] = frozenset(
     statement.split()[4] for statement in (*CONSTRAINTS, *INDEXES)
@@ -129,7 +130,7 @@ class CandidateGraphSchema:
             raise RuntimeError("Neo4j 2025.01 or newer is required for Cypher 25")
         self.validate_vector_indexes(before)
         for statement in (*CONSTRAINTS, *INDEXES, *self.vector_statements):
-            await self.connector.execute_write(statement)
+            await self.connector.execute_write(cast(LiteralString, statement))
         deadline = (
             asyncio.get_running_loop().time()
             + self.connector.settings.startup_timeout_seconds

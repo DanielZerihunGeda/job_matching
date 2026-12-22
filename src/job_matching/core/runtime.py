@@ -145,11 +145,14 @@ class ApplicationRuntime:
                     self.settings.llm,
                     HTTPStructuredSearchLLM(self.settings.llm),
                 ),
-                SearchIntentResolver(self.alias_resolver),
+                SearchIntentResolver(
+                    self.alias_resolver,
+                    normalizer_version=self.settings.neo4j.normalizer_version,
+                ),
                 CandidateMatchRepository(
                     self.neo4j,
                     candidate_set_limit=self.settings.search.candidate_set_limit,
-                    threshold=self.settings.neo4j.levenshtein_threshold,
+                    settings=self.settings.neo4j,
                 ),
                 OpenAICompatibleEmbeddingProvider(self.settings.embedding),
                 self.settings.embedding,

@@ -183,3 +183,13 @@ def test_nested_cv_builds_all_links_and_merges_skill_evidence():
     )
     assert profile.role_projects[0].role_ref == profile.roles[1].local_id
     assert profile.candidate_projects[0].project_ref == profile.projects[1].local_id
+
+
+def test_graph_contract_rejects_v1_even_with_no_entities():
+    with pytest.raises(ValidationError, match="schema_version"):
+        ProfileFacts.model_validate(
+            {
+                "schema_version": "candidate-profile-v1",
+                "candidate": {"full_name": "Example"},
+            }
+        )

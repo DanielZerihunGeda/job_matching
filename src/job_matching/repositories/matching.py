@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final, LiteralString, cast
+
+from job_matching.core.config import Neo4jSettings
+
+if TYPE_CHECKING:
+    from job_matching.services.aliases import AliasDomain, AliasResolution
 
 from job_matching.db import Neo4jConnector
 from job_matching.domain import ErrorCode, IngestionError
@@ -15,10 +20,25 @@ _DOMAIN_LOOKUPS: Final[dict[str, tuple[str, str, str, str]]] = {
     "language": ("Language", "canonicalKey", "name", "normalizedAliases"),
     "certification": ("Certification", "canonicalKey", "name", "normalizedAliases"),
     "role_title": ("Role", "titleCanonicalKey", "title", "titleNormalizedAliases"),
-    "industry": ("Organization", "industryCanonicalKey", "industry", "industryNormalizedAliases"),
-    "certification_issuer": ("Certification","issuerCanonicalKey","issuer","issuerNormalizedAliases"),
-    "country": ("Location","countryCanonicalKey","country","countryNormalizedAliases"),
-    "city": ("Location","cityCanonicalKey","city","normalizedAliases"),
+    "industry": (
+        "Organization",
+        "industryCanonicalKey",
+        "industry",
+        "industryNormalizedAliases",
+    ),
+    "certification_issuer": (
+        "Certification",
+        "issuerCanonicalKey",
+        "issuer",
+        "issuerNormalizedAliases",
+    ),
+    "country": (
+        "Location",
+        "countryCanonicalKey",
+        "country",
+        "countryNormalizedAliases",
+    ),
+    "city": ("Location", "cityCanonicalKey", "city", "normalizedAliases"),
 }
 
 ELIGIBLE_CANDIDATES_QUERY: Final = """CYPHER 25
@@ -121,19 +141,27 @@ class CandidateFacts:
 
 
 class CandidateMatchRepository:
-    def __init__(self, connector: Neo4jConnector, *, candidate_set_limit: int,threshold:float=0.85) -> None:
-        self.threshold=threshold
+    def __init__(
+        self,
+        connector: Neo4jConnector,
+        *,
+        candidate_set_limit: int,
+        settings: Neo4jSettings | None = None,
+    ) -> None:
+        self.settings = settings or Neo4jSettings()
         self.connector = connector
         self.candidate_set_limit = candidate_set_limit
 
     async def resolve_alias(
-        self, domain: str, observed_value: str, canonical_name: str | None = None
-    ) -> Any:
+        self,
+        domain: AliasDomain,
+        observed_value: str,
+        canonical_name: str | None = None,
+    ) -> AliasResolution:
         """Resolve a JD value against canonical names and aliases stored in Neo4j."""
 
-        from job_matching.services.aliases import AliasResolution
+        from job_matching.services.aliases import AliasResolution, ResolutionMethod
         from job_matching.services.normalization import (
-            NORMALIZER_VERSION,
             levenshtein_similarity,
             normalize_text,
         )
@@ -141,7 +169,14 @@ class CandidateMatchRepository:
         definition = _DOMAIN_LOOKUPS.get(domain)
         if domain == "employment_type":
             from job_matching.services.aliases import get_default_alias_resolver
-            return get_default_alias_resolver().resolve("employment_type", observed_value)
+
+            return (
+                get_default_alias_resolver()
+                .resolve("employment_type", observed_value)
+                .model_copy(
+                    update={"normalizer_version": self.settings.normalizer_version}
+                )
+            )
         if definition is None:
             return AliasResolution(
                 domain=domain,
@@ -151,39 +186,75 @@ class CandidateMatchRepository:
                 method="unresolved",
                 confidence=0,
                 catalog_version="neo4j-domain-aliases-v1",
-                normalizer_version=NORMALIZER_VERSION,
+                normalizer_version=self.settings.normalizer_version,
             )
         label, key_property, name_property, aliases_property = definition
         with stage("neo4j.alias_lookup", kind="retriever") as lookup:
-            lookup.input({"type":domain, "observed":observed_value, "canonical":canonical_name})
+            lookup.input(
+                {
+                    "type": domain,
+                    "observed": observed_value,
+                    "canonical": canonical_name,
+                }
+            )
             result = await self.connector.execute_read(
-                f"CYPHER 25 MATCH (n:{label}) WHERE n.{key_property} IS NOT NULL "
-                f"RETURN DISTINCT n.{key_property} AS canonicalKey,n.{name_property} AS name,"
-                f"coalesce(n.{aliases_property},[]) AS normalizedAliases "
-                "ORDER BY canonicalKey LIMIT 10000"
+                cast(
+                    LiteralString,
+                    f"CYPHER 25 MATCH (n:{label}) WHERE n.{key_property} IS NOT NULL "
+                    f"RETURN DISTINCT n.{key_property} AS canonicalKey,n.{name_property} AS name,"
+                    f"coalesce(n.{aliases_property},[]) AS normalizedAliases "
+                    "ORDER BY canonicalKey LIMIT 10000",
+                )
             )
             lookup.counts(candidates=len(result.records))
         normalized_observed = normalize_text(observed_value)
-        normalized_canonical = normalize_text(canonical_name) if canonical_name else None
+        normalized_canonical = (
+            normalize_text(canonical_name) if canonical_name else None
+        )
         candidates: dict[str, tuple[str, float, str]] = {}
         for record in result.records:
             key, name = str(record["canonicalKey"]), str(record["name"])
-            values = {normalize_text(name), *(str(v) for v in record["normalizedAliases"])}
+            values = {
+                normalize_text(name),
+                *(str(v) for v in record["normalizedAliases"]),
+            }
             exact = normalized_observed in values or (
-                normalized_canonical is not None and normalized_canonical == normalize_text(name)
+                normalized_canonical is not None
+                and normalized_canonical == normalize_text(name)
             )
-            score = 1.0 if exact else max(
-                (levenshtein_similarity(normalized_observed, value) for value in values),
-                default=0,
+            score = (
+                1.0
+                if exact
+                else max(
+                    (
+                        levenshtein_similarity(normalized_observed, value)
+                        for value in values
+                    ),
+                    default=0,
+                )
             )
-            method = "alias" if normalized_observed in set(record["normalizedAliases"]) else "canonical"
+            method = (
+                "alias"
+                if normalized_observed in set(record["normalizedAliases"])
+                else "canonical"
+            )
             if not exact:
                 method = "levenshtein"
             candidates[key] = (name, score, method)
-        threshold = self.threshold
+        threshold = self.settings.levenshtein_threshold
         best_score = max((item[1] for item in candidates.values()), default=0)
-        best = {key: value for key, value in candidates.items() if value[1] == best_score and best_score >= threshold}
-        status = "resolved" if len(best) == 1 else "ambiguous" if len(best) > 1 else "unresolved"
+        best = {
+            key: value
+            for key, value in candidates.items()
+            if value[1] == best_score and best_score >= threshold
+        }
+        status = (
+            "resolved"
+            if len(best) == 1
+            else "ambiguous"
+            if len(best) > 1
+            else "unresolved"
+        )
         selected_key = next(iter(best)) if len(best) == 1 else None
         selected = best.get(selected_key) if selected_key else None
         return AliasResolution(
@@ -191,13 +262,13 @@ class CandidateMatchRepository:
             original_value=observed_value,
             normalized_value=normalized_observed,
             status=status,
-            method=selected[2] if selected else status,
+            method=cast(ResolutionMethod, selected[2] if selected else status),
             confidence=best_score,
             canonical_key=selected_key,
             canonical_display=selected[0] if selected else None,
             candidates=sorted(best),
             catalog_version="neo4j-domain-aliases-v1",
-            normalizer_version=NORMALIZER_VERSION,
+            normalizer_version=self.settings.normalizer_version,
         )
 
     async def eligible_candidate_ids(self, hard: list[PlanSignal]) -> list[str]:
@@ -247,7 +318,9 @@ class CandidateMatchRepository:
         if found != expected:
             raise IngestionError(ErrorCode.VECTOR_INDEX_INCOMPATIBLE, True)
 
-    async def explain(self, embedding: list[float], *, embedding_model: str) -> dict[str, set[str]]:
+    async def explain(
+        self, embedding: list[float], *, embedding_model: str
+    ) -> dict[str, set[str]]:
         """Compile every search query and reject global scans or Cartesian products."""
 
         common = {
@@ -272,11 +345,15 @@ class CandidateMatchRepository:
         plans: dict[str, set[str]] = {}
         for name, (statement, parameters) in definitions.items():
             explained = statement.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
-            result = await self.connector.execute_read(explained, parameters)
+            result = await self.connector.execute_read(
+                cast(LiteralString, explained), parameters
+            )
             operators = self._operators(result.summary.plan)
             prohibited = {"AllNodesScan", "CartesianProduct"} & operators
             if prohibited:
-                raise RuntimeError(f"search plan {name} contains prohibited operators: {sorted(prohibited)}")
+                raise RuntimeError(
+                    f"search plan {name} contains prohibited operators: {sorted(prohibited)}"
+                )
             plans[name] = operators
         return plans
 
@@ -329,7 +406,9 @@ class CandidateMatchRepository:
         if query.target == "role":
             statement = EXACT_ROLE_SEMANTIC_QUERY if exact else ANN_ROLE_SEMANTIC_QUERY
         else:
-            statement = EXACT_PROJECT_SEMANTIC_QUERY if exact else ANN_PROJECT_SEMANTIC_QUERY
+            statement = (
+                EXACT_PROJECT_SEMANTIC_QUERY if exact else ANN_PROJECT_SEMANTIC_QUERY
+            )
         result = await self.connector.execute_read(
             statement,
             {

@@ -318,7 +318,11 @@
     "employment_type": {
       "fuzzyThreshold": 0.85,
       "entries": [
-        {"key": "employment:full-time", "display": "full-time", "aliases": ["fte"], "codes": []},
+        {"key": "employment:full-time", "display": "full-time", "aliases": ["ft", "fte"], "codes": []},
+        {"key": "employment:part-time", "display": "part-time", "aliases": ["pt"], "codes": []},
+        {"key": "employment:freelance", "display": "freelance", "aliases": [], "codes": []},
+        {"key": "employment:self-employed", "display": "self-employed", "aliases": [], "codes": []},
+        {"key": "employment:internship", "display": "internship", "aliases": ["intern"], "codes": []},
         {"key": "employment:contract", "display": "contract", "aliases": ["contractor"], "codes": []}
       ],
       "ambiguousAliases": {}

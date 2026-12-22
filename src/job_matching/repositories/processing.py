@@ -57,10 +57,14 @@ class OutboxClaim:
 
 class PostgresProcessingRepository:
     def __init__(
-        self, pool: asyncpg.Pool, *, embedding_dimensions: int | None = None, normalizer_version: str = NORMALIZER_VERSION
+        self,
+        pool: asyncpg.Pool,
+        *,
+        embedding_dimensions: int | None = None,
+        normalizer_version: str = NORMALIZER_VERSION,
     ) -> None:
         self.pool = pool
-        self.normalizer_version=normalizer_version
+        self.normalizer_version = normalizer_version
         self.embedding_dimensions = embedding_dimensions
 
     async def load_document(self, claim: ClaimedJob) -> RetainedDocument:
@@ -196,7 +200,12 @@ class PostgresProcessingRepository:
                 parsed.provider_request_id,
                 parsed.input_tokens,
                 parsed.output_tokens,
-                json.dumps({**profile.model_dump(mode="json"),"validation_warnings":parsed.validation_warnings}),
+                json.dumps(
+                    {
+                        **profile.model_dump(mode="json"),
+                        "validation_warnings": parsed.validation_warnings,
+                    }
+                ),
                 self.normalizer_version,
             )
             candidate = profile.candidate
@@ -237,7 +246,14 @@ class PostgresProcessingRepository:
                 claim.job_id,
                 claim.attempt_number,
             )
-        current_stage().output({"snapshotId":snapshot_id, "outboxId":outbox_id, "model":model_id, "prompt_version":prompt_version})
+        current_stage().output(
+            {
+                "snapshotId": snapshot_id,
+                "outboxId": outbox_id,
+                "model": model_id,
+                "prompt_version": prompt_version,
+            }
+        )
         return snapshot_id
 
     def _validate_embedding_dimensions(self, profile: ParsedProfile) -> None:
@@ -338,7 +354,7 @@ class PostgresProcessingRepository:
                 item.location_id,
                 item.local_id,
                 item.city,
-                composite(item.country,item.city),
+                composite(item.country, item.city),
                 order,
                 item.country,
                 item.aliases,
@@ -409,7 +425,9 @@ class PostgresProcessingRepository:
         for item in profile.role_projects:
             await connection.execute(
                 "INSERT INTO candidate_ingestion.role_project VALUES($1,$2,$3)",
-                snapshot_id,role[item.role_ref],project[item.project_ref],
+                snapshot_id,
+                role[item.role_ref],
+                project[item.project_ref],
             )
         for item in profile.candidate_projects:
             await connection.execute(
@@ -510,7 +528,8 @@ class PostgresProcessingRepository:
                     row["request_id"],
                     row["trace_id"],
                     row["traceparent"],
-                    row["older"],row["skipped"],
+                    row["older"],
+                    row["skipped"],
                 )
                 for row in rows
             ]
@@ -545,7 +564,7 @@ class PostgresProcessingRepository:
             raise LookupError("parsed snapshot missing")
         if isinstance(envelope, str):
             envelope = json.loads(envelope)
-        return ParsedProfile.model_validate(envelope,extra="ignore")
+        return ParsedProfile.from_snapshot(envelope)
 
     async def heartbeat_outbox(self, claim: OutboxClaim, lease_seconds: float) -> bool:
         result = await self.pool.execute(

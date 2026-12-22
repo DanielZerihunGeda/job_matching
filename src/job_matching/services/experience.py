@@ -1,5 +1,6 @@
 """Resolve candidate-owned experience inside a single projection transaction."""
 
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 from uuid import uuid4
@@ -16,7 +17,7 @@ MATCH (r:Role {candidateId:$owner})
 OPTIONAL MATCH (r)-[:AT]->(o:Organization)
 OPTIONAL MATCH (:Candidate)-[p:HAS_EXPERIENCE_IN]->(r)
 RETURN r.roleId AS id,r.title AS title,r.normalizedTitle AS normalizedTitle,
-       r.titleAliases AS aliases,o.organizationId AS org,
+       r.titleAliases AS aliases,r.titleCanonicalKey AS titleKey,o.organizationId AS org,
        collect(p{.from,.to,.seniority,.engagementType,.isCurrent,edge:elementId(p)}) AS periods"""
 
 
@@ -39,11 +40,14 @@ def _touches(left: Node, right: Node) -> bool:
         return a is b
     if a == b:
         return True
-    # Preserve a promotion, including a change from an unspecified level.
-    if left["seniority"] != right["seniority"]:
-        return False
     earlier, later = (left, right) if a < b else (right, left)
-    return earlier["to"] is None or _month(later["from"]) <= _month(earlier["to"]) + 1
+    if earlier["to"] is None or later["from"] < earlier["to"]:
+        return True
+    # A change of level at the boundary is a promotion, not a date correction.
+    return (
+        left["seniority"] == right["seniority"]
+        and _month(later["from"]) <= _month(earlier["to"]) + 1
+    )
 
 
 def _merge_period(
@@ -95,16 +99,22 @@ def _merge_period(
         )
 
 
+@dataclass
+class ProjectionContext:
+    tx: Any
+    profile: ParsedProfile
+    refs: dict[str, dict[str, str]]
+    params: dict[str, Any]
+
+
 async def resolve_roles(
-    tx: Any,
-    profile: ParsedProfile,
-    refs: dict[str, dict[str, str]],
-    params: Node,
+    context: ProjectionContext,
     catalog: AliasResolver,
     threshold: float,
 ) -> None:
+    profile, refs, params = context.profile, context.refs, context.params
     owner = str(profile.candidate.candidate_id)
-    result = await tx.run(READ_ROLES, owner=owner)
+    result = await context.tx.run(READ_ROLES, owner=owner)
     roles = {r["id"]: dict(r) async for r in result}
     for role in roles.values():
         for period in role["periods"]:
@@ -163,6 +173,9 @@ async def resolve_roles(
                 {
                     "org": org,
                     "title": display,
+                    "titleKey": entry.key
+                    if entry
+                    else key_for("role-title", normalized),
                     "normalizedTitle": normalized,
                     "aliases": [],
                     "periods": [],
@@ -178,12 +191,13 @@ async def resolve_roles(
                 "organizationId": org,
                 "title": role["title"],
                 "normalizedTitle": role["normalizedTitle"],
-                "titleCanonicalKey": entry.key
-                if entry
-                else key_for("role-title", normalized),
+                "titleCanonicalKey": role["titleKey"],
                 "props": {
                     **embedding(item),
                     "candidateId": owner,
+                    "resolutionMethod": "levenshtein",
+                    "resolutionThreshold": threshold,
+                    "resolutionScore": score,
                     "titleAliases": role["aliases"],
                     "titleNormalizedAliases": keys,
                 },
@@ -235,16 +249,14 @@ def _cosine(left: list[float], right: list[float]) -> float:
 
 
 async def resolve_projects(
-    tx: Any,
-    profile: ParsedProfile,
-    refs: dict[str, dict[str, str]],
-    params: Node,
+    context: ProjectionContext,
     threshold: float,
 ) -> None:
     from job_matching.services.embeddings import project_embedding_text
 
+    profile, refs, params = context.profile, context.refs, context.params
     owner = str(profile.candidate.candidate_id)
-    result = await tx.run(READ_PROJECTS, owner=owner)
+    result = await context.tx.run(READ_PROJECTS, owner=owner)
     projects = {r["id"]: dict(r) async for r in result}
     writes: dict[str, Node] = {}
     ids = {}
@@ -298,6 +310,9 @@ async def resolve_projects(
                 "props": {
                     **embedding(item),
                     "candidateId": owner,
+                    "resolutionMethod": "cosine",
+                    "resolutionThreshold": threshold,
+                    "resolutionScore": best["cosine"] if best else 0.0,
                     "name": item.name,
                     "projectType": item.project_type,
                     "startDate": item.start_date,

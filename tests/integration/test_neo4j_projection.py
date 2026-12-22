@@ -768,3 +768,130 @@ async def test_matching_groups_tenure_and_keeps_every_engagement(graph):
     assert set(role["engagementTypes"]) == {"contract", "full-time"}
     decision = await repository.resolve_alias("employment_type", "contract")
     assert decision.canonical_key == "employment:contract"
+
+
+@pytest.mark.integration
+async def test_new_credential_uses_existing_issuer_spelling(graph):
+    connector, projector = graph
+    owner = uuid4()
+    for issuer, name in [
+        ("DeepLearning.AI", "Course A"),
+        ("DeepLearnin.AI", "Engineering"),
+        ("DeepLearning.AI", "Engineering"),
+    ]:
+        profile = graph_profile(
+            owner,
+            certifications=[{"local_id": "c", "name": name, "issuer": issuer}],
+            candidate_certifications=[{"certification_ref": "c"}],
+        )
+        await projector.project(profile, snapshot_id=uuid4(), projection_version="v2")
+    result = await connector.execute_read(
+        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[:CERTIFIED_IN]->(cert:Certification) RETURN collect(cert.issuer) AS issuers",
+        {"id": str(owner)},
+    )
+    assert result.records[0]["issuers"] == ["DeepLearning.AI"] * 2
+
+
+@pytest.mark.integration
+async def test_concurrent_redelivery_and_overlapping_updates(graph):
+    import asyncio
+
+    connector, projector = graph
+    owner = uuid4()
+    snapshot = uuid4()
+
+    def profile(start, level):
+        return graph_profile(
+            owner,
+            roles=[{"local_id": "r", "title": "Designer"}],
+            candidate_roles=[
+                {
+                    "role_ref": "r",
+                    "from_date": start,
+                    "seniority": level,
+                    "is_current": True,
+                }
+            ],
+        )
+
+    await asyncio.gather(
+        *(
+            projector.project(
+                profile("2022-01-01", None),
+                snapshot_id=snapshot,
+                projection_version="v2",
+            )
+            for _ in range(2)
+        )
+    )
+    await projector.project(
+        profile("2022-02-01", "senior"), snapshot_id=uuid4(), projection_version="v2"
+    )
+    result = await connector.execute_read(
+        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[p:HAS_EXPERIENCE_IN]->(r:Role) RETURN count(r) AS total,collect(toString(p.from)) AS starts,collect(p.seniority) AS levels",
+        {"id": str(owner)},
+    )
+    assert result.records[0].data() == {
+        "total": 1,
+        "starts": ["2022-01-01"],
+        "levels": ["senior"],
+    }
+
+
+@pytest.mark.integration
+async def test_projection_preserves_first_title_key_and_searchable_long_credentials(
+    graph,
+):
+    connector, projector = graph
+    owner = uuid4()
+    name = "Specialized " + uuid4().hex * 3
+    profile = graph_profile(
+        owner,
+        roles=[
+            {"local_id": "a", "title": "Software Engineer"},
+            {"local_id": "b", "title": "Software Engineerr"},
+        ],
+        candidate_roles=[{"role_ref": "a"}, {"role_ref": "b"}],
+        certifications=[
+            {
+                "local_id": "cc",
+                "name": name,
+                "issuer": "Example Certification Institute for International Engineering",
+            }
+        ],
+    )
+    await projector.project(profile, snapshot_id=uuid4(), projection_version="v2")
+    result = await connector.execute_read(
+        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[:HAS_EXPERIENCE_IN]->(role:Role) RETURN role.titleCanonicalKey AS key",
+        {"id": str(owner)},
+    )
+    assert [r["key"] for r in result.records] == ["role-title:software-engineer"]
+    repo = CandidateMatchRepository(connector, candidate_set_limit=10)
+    assert (await repo.resolve_alias("certification", name)).status == "resolved"
+
+
+@pytest.mark.integration
+async def test_paged_resolution_uses_aliases_and_preserves_original_name(graph):
+    connector, projector = graph
+    owner = uuid4()
+    projector.settings.fuzzy_candidate_limit = 2
+    name = "Zulu" + uuid4().hex
+    alias = "Short" + uuid4().hex[:6]
+    for observed, alternate in [
+        (name, alias),
+        (alias, alias.upper()),
+        (name + "x", alias.upper()),
+    ]:
+        profile = graph_profile(
+            owner,
+            skills=[{"name": observed, "local_id": "x", "aliases": [alternate]}],
+            candidate_skills=[{"skill_ref": "x"}],
+        )
+        await projector.project(profile, snapshot_id=uuid4(), projection_version="v2")
+    result = await connector.execute_read(
+        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[:HAS_SKILL]->(s:Skill) RETURN s.name AS name,s.aliases AS aliases,s.resolutionThreshold AS threshold",
+        {"id": str(owner)},
+    )
+    assert [r.data() for r in result.records] == [
+        {"name": name, "aliases": [alias], "threshold": 0.85}
+    ]

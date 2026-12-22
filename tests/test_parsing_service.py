@@ -184,3 +184,23 @@ def test_llm_domain_schema_exposes_definitions_and_enums():
         "SkillCategory",
     ):
         assert schema["$defs"][name]["enum"]
+
+
+@pytest.mark.parametrize(
+    ("country", "expected"),
+    [
+        ("ET", "Ethiopia"),
+        ("Federal Democratic Republic of Ethiopia", "Ethiopia"),
+        ("not a country", None),
+    ],
+)
+async def test_location_in_snapshot_requires_resolvable_country(country, expected):
+    payload = nested_cv()
+    payload["location"] = {"city": "Addis Ababa", "country": country}
+    result = await ResumeParsingService(
+        LLMSettings(), SequenceProvider([payload])
+    ).parse(trusted_text="CV", candidate_id=uuid4(), telegram_id=1, document_id=uuid4())
+    assert [location.country for location in result.profile.locations] == (
+        [expected] if expected else []
+    )
+    assert bool(result.validation_warnings) == (expected is None)

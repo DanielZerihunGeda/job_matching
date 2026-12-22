@@ -1,12 +1,19 @@
 """The CV-shaped provider contract and deterministic graph construction."""
 
 from datetime import date
-from typing import Annotated, Self
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field, field_validator, model_validator
+from pydantic import BeforeValidator, Field, field_validator
 
-from .profile import LLMCandidate, ParsedProfile, ProfileFacts, ProfileModel, ShortText
+from .profile import (
+    ExperiencePeriod,
+    LLMCandidate,
+    ParsedProfile,
+    ProfileFacts,
+    ProfileModel,
+    ShortText,
+)
 from .vocabulary import (
     Category,
     Engagement,
@@ -42,7 +49,7 @@ class CVOrganization(Named):
     )
 
 
-class CVPeriod(ProfileModel):
+class CVPeriod(ExperiencePeriod):
     from_date: date | None = Field(
         None,
         alias="from",
@@ -58,14 +65,6 @@ class CVPeriod(ProfileModel):
         None, description="How the person worked in this period."
     )
     seniority: Level = Field(None, description="Level of the role in this period.")
-
-    @model_validator(mode="after")
-    def dates(self) -> Self:
-        if self.from_date and self.to_date and self.to_date < self.from_date:
-            raise ValueError("to precedes from")
-        if self.is_current and self.to_date:
-            raise ValueError("current employment requires a null end date")
-        return self
 
 
 class CVProject(ProfileModel):
@@ -141,7 +140,7 @@ class CVLocation(ProfileModel):
 
 
 class CVExtraction(ProfileModel):
-    schema_version: str = Field(
+    schema_version: Literal["candidate-profile-v2"] = Field(
         description="Profile schema version requested in the instructions."
     )
     candidate: LLMCandidate = Field(description="Person described by the CV.")

@@ -112,19 +112,28 @@ class ExtractionSettings(BaseSettings):
     )
 
 
-class LLMSettings(BaseSettings):
+class ProfileSettings(BaseSettings):
+    schema_version: Literal["candidate-profile-v2"] = "candidate-profile-v2"
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def upgrade_profile_version(cls, value: str) -> str:
+        return "candidate-profile-v2" if value == "candidate-profile-v1" else value
+
+
+class LLMSettings(ProfileSettings):
     endpoint: str = "http://localhost:8081/v1/chat/completions"
     api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
     model: str = "configured-structured-resume-model"
     timeout_seconds: float = Field(default=45.0, gt=0)
     validation_retries: int = Field(default=2, ge=0, le=10)
     max_trusted_text_characters: int = Field(default=200_000, ge=1000)
-    schema_version: str = "candidate-profile-v2"
     prompt_version: str = "resume-parse-v2"
-    @field_validator("schema_version", "prompt_version", mode="before")
+
+    @field_validator("prompt_version", mode="before")
     @classmethod
     def upgrade_v1(cls, value: str) -> str:
-        return {"candidate-profile-v1":"candidate-profile-v2","resume-parse-v1":"resume-parse-v2"}.get(value,value)
+        return "resume-parse-v2" if value == "resume-parse-v1" else value
 
     max_output_tokens: int = Field(default=8_000, ge=256, le=16_384)
 
@@ -176,7 +185,10 @@ class EmbeddingSettings(BaseSettings):
         return model
 
     def validate_for_environment(self, environment: Environment) -> None:
-        if environment in {"staging", "production"} and not self.api_key.get_secret_value():
+        if (
+            environment in {"staging", "production"}
+            and not self.api_key.get_secret_value()
+        ):
             raise ValueError("EMBEDDING_API_KEY is required in staging and production")
 
 
@@ -198,18 +210,20 @@ def normalizer_version(levenshtein: float = 0.85, cosine: float = 0.886) -> str:
     return f"candidate-normalizer-v2-{levenshtein}-{cosine}"
 
 
-class Neo4jSettings(BaseSettings):
+class Neo4jSettings(ProfileSettings):
     uri: str = "bolt://localhost:7687"
     username: str = "neo4j"
     password: SecretStr = Field(default_factory=lambda: SecretStr(""))
     database: str = "neo4j"
-    schema_version: str = "candidate-profile-v2"
-    levenshtein_threshold: float = Field(default=0.85,gt=0,le=1)
-    project_cosine_threshold: float = Field(default=0.886,gt=0,le=1)
+    fuzzy_candidate_limit: int = Field(default=100, ge=1, le=1000)
+    levenshtein_threshold: float = Field(default=0.85, gt=0, le=1)
+    project_cosine_threshold: float = Field(default=0.886, gt=0, le=1)
 
     @property
     def normalizer_version(self) -> str:
-        return normalizer_version(self.levenshtein_threshold,self.project_cosine_threshold)
+        return normalizer_version(
+            self.levenshtein_threshold, self.project_cosine_threshold
+        )
 
     max_connection_pool_size: int = Field(default=50, ge=1, le=1000)
     connection_acquisition_timeout_seconds: float = Field(default=10.0, gt=0)
@@ -304,7 +318,9 @@ class ObservabilitySettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_exporter(self) -> ObservabilitySettings:
-        self.langfuse_host = self.langfuse_host.strip() or self.langfuse_base_url.strip()
+        self.langfuse_host = (
+            self.langfuse_host.strip() or self.langfuse_base_url.strip()
+        )
         if self.capture_payloads and not self.redaction_key.get_secret_value().strip():
             raise ValueError(
                 "OBSERVABILITY_REDACTION_KEY is required for payload capture"

@@ -20,6 +20,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from job_matching.services.alias_enrichment.llm_client import (
     AliasCandidateGenerator,
@@ -38,7 +39,7 @@ class EnrichmentReport:
     """Complete enrichment run report."""
     catalog_version: str
     normalizer_version: str
-    domain_reports: dict[str, DomainValidationReport]
+    domain_reports: dict[AliasDomain, DomainValidationReport]
     generation_results: dict[str, list[GenerationResult]]
 
     def to_json(self) -> str:
@@ -197,8 +198,9 @@ async def run_enrichment(
     )
 
     # Convert to proposals dict for validation
-    proposals: dict[str, dict[str, list[str]]] = {}
-    for domain, results in generation_results.items():
+    proposals: dict[AliasDomain, dict[str, list[str]]] = {}
+    for key, results in generation_results.items():
+        domain=cast(AliasDomain,key)
         proposals[domain] = {}
         for result in results:
             if result.proposed_aliases and not result.error:

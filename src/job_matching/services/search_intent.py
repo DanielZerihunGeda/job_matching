@@ -38,7 +38,12 @@ _DEFAULT_WEIGHTS = {
 
 
 class SearchIntentResolver:
-    def __init__(self, aliases: AliasResolver) -> None:
+    def __init__(
+        self, aliases: AliasResolver, *, normalizer_version: str | None = None
+    ) -> None:
+        self.normalizer_version = (
+            normalizer_version or aliases.catalog.normalizer_version
+        )
         self.aliases = aliases
 
     def resolve(self, raw: RawSearchIntent) -> ResolvedSearchIntent:
@@ -58,7 +63,7 @@ class SearchIntentResolver:
             unsupported_requirements=raw.unsupported_requirements,
             unresolved_mandatory_requirements=unresolved,
             alias_catalog_version=self.aliases.catalog.catalog_version,
-            normalizer_version=self.aliases.catalog.normalizer_version,
+            normalizer_version=self.normalizer_version,
         )
 
     def resolve_with_alias_resolutions(
@@ -87,7 +92,7 @@ class SearchIntentResolver:
             unsupported_requirements=raw.unsupported_requirements,
             unresolved_mandatory_requirements=unresolved,
             alias_catalog_version="neo4j-domain-aliases-v1",
-            normalizer_version=self.aliases.catalog.normalizer_version,
+            normalizer_version=self.normalizer_version,
         )
 
     def _resolve_requirement(self, requirement):
@@ -132,7 +137,7 @@ class SearchIntentResolver:
             resolution_method=method,
             resolution_confidence=confidence,
             alias_catalog_version=self.aliases.catalog.catalog_version,
-            normalizer_version=self.aliases.catalog.normalizer_version,
+            normalizer_version=self.normalizer_version,
             source_text=requirement.source_text,
             strength=requirement.strength,
         )
@@ -145,7 +150,7 @@ class SearchIntentResolver:
             resolution_method="structured",
             resolution_confidence=1,
             alias_catalog_version=self.aliases.catalog.catalog_version,
-            normalizer_version=self.aliases.catalog.normalizer_version,
+            normalizer_version=self.normalizer_version,
             source_text=requirement.source_text,
             strength=requirement.strength,
         )
@@ -159,7 +164,7 @@ class SearchIntentResolver:
             resolution_method=decision.method,
             resolution_confidence=decision.confidence,
             alias_catalog_version=decision.catalog_version,
-            normalizer_version=decision.normalizer_version,
+            normalizer_version=self.normalizer_version,
             source_text=requirement.source_text,
             strength=requirement.strength,
         )
