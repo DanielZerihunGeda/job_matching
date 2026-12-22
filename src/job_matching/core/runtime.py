@@ -103,6 +103,7 @@ class ApplicationRuntime:
                 )
             self.processing_repository = PostgresProcessingRepository(
                 self.postgres.pool,
+                normalizer_version=self.settings.neo4j.normalizer_version,
                 embedding_dimensions=self.settings.embedding.dimensions,
             )
 
@@ -148,6 +149,7 @@ class ApplicationRuntime:
                 CandidateMatchRepository(
                     self.neo4j,
                     candidate_set_limit=self.settings.search.candidate_set_limit,
+                    threshold=self.settings.neo4j.levenshtein_threshold,
                 ),
                 OpenAICompatibleEmbeddingProvider(self.settings.embedding),
                 self.settings.embedding,

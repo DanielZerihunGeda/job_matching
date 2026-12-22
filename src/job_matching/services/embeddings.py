@@ -15,6 +15,7 @@ from job_matching.core.config import EmbeddingSettings
 from job_matching.domain import ErrorCode, IngestionError
 from job_matching.observability import metrics
 from job_matching.schemas import ParsedProfile
+from job_matching.services.normalization import role_title_key
 from job_matching.services.parsing import ParsedResult
 from job_matching.tracing import Stage, current_stage, set_trace, stage
 
@@ -276,29 +277,15 @@ def _ordered(values: list[str]) -> list[str]:
 
 def role_embedding_text(profile: ParsedProfile, role_ref: str) -> str:
     role = next(item for item in profile.roles if item.local_id == role_ref)
-    organization_refs = {
-        item.organization_ref
-        for item in profile.role_organizations
-        if item.role_ref == role_ref
-    }
     skill_refs = {
         item.skill_ref for item in profile.role_skills if item.role_ref == role_ref
     }
-    organizations = _ordered(
-        [
-            item.name
-            for item in profile.organizations
-            if item.local_id in organization_refs
-        ]
-    )
     skills = _ordered(
         [item.name for item in profile.skills if item.local_id in skill_refs]
     )
     fields: tuple[tuple[str, str | None], ...] = (
-        ("title", role.title),
-        ("employment_type", role.employment_type),
+        ("title", role_title_key(role.title)[0]),
         ("description", role.description),
-        ("organizations", " | ".join(organizations) or None),
         ("skills", " | ".join(skills) or None),
     )
     text = "\n".join(
@@ -321,7 +308,6 @@ def project_embedding_text(profile: ParsedProfile, project_ref: str) -> str:
     )
     fields: tuple[tuple[str, str | None], ...] = (
         ("name", project.name),
-        ("project_type", project.project_type),
         ("description", project.description),
         ("skills", " | ".join(skills) or None),
     )

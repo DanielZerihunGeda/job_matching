@@ -4,7 +4,7 @@ import inspect
 from uuid import uuid4
 
 from job_matching.repositories.processing import PostgresProcessingRepository
-from job_matching.schemas import LLMProfile, ParsedProfile
+from job_matching.schemas import ParsedProfile, ProfileFacts
 from tests.test_profile_schema import minimal_payload
 
 
@@ -18,8 +18,8 @@ class JsonStringPool:
 
 
 async def test_load_snapshot_decodes_asyncpg_jsonb_string() -> None:
-    expected = ParsedProfile.from_llm(
-        LLMProfile.model_validate(minimal_payload()),
+    expected = ParsedProfile.from_facts(
+        ProfileFacts.model_validate(minimal_payload()),
         candidate_id=uuid4(),
         telegram_id=42,
         document_id=uuid4(),

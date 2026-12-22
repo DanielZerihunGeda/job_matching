@@ -166,7 +166,7 @@ class PostgresIngestionRepository:
                     envelope = json.loads(envelope)
                 # Convert to SafeParsedProfile (redacts telegram_id) before returning to caller
                 values["profile"] = SafeParsedProfile.from_parsed_profile(
-                    ParsedProfile.model_validate(envelope)
+                    ParsedProfile.model_validate(envelope,extra="ignore")
                 )
         return IngestionStatus.model_validate(values)
 

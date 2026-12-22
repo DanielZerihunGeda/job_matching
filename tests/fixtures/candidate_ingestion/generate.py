@@ -495,10 +495,10 @@ def generate() -> None:
 # =============================================================================
 #
 # Generates a resume that exercises every entity and link-table in the
-# LLMProfile/ParsedProfile schema with realistic cross-references.
+# ProfileFacts/ParsedProfile schema with realistic cross-references.
 # Entities covered (matching schema):
 #   - candidate (1), roles (5), organizations (4), projects (6), skills (25),
-#     languages, locations (3), certifications (4)
+#     languages, locations (1), certifications (4)
 #   - Link tables: candidate_roles (5), role_organizations (5),
 #     candidate_skills, role_skills (30), candidate_projects, project_skills (24),
 #     candidate_languages, candidate_locations, candidate_certifications
@@ -517,7 +517,7 @@ EXPECTED_COUNTS = {
     "projects": 6,
     "skills": 25,
     "languages": 2,
-    "locations": 3,
+    "locations": 1,
     "certifications": 4,
     "candidate_roles": 5,
     "role_organizations": 5,
@@ -526,7 +526,7 @@ EXPECTED_COUNTS = {
     "candidate_projects": 6,
     "project_skills": 24,   # 6 projects × 4 skills each = 24
     "candidate_languages": 2,
-    "candidate_locations": 3,
+    "candidate_locations": 1,
     "candidate_certifications": 4,
 }
 
@@ -550,7 +550,7 @@ def _deterministic_uuid(local_id: str, field: str) -> UUID:
 
 
 def _build_kitchen_sink_profile() -> dict[str, Any]:
-    """Build the complete expected ParsedProfile as a dict for validation."""
+    """Build the complete expected CVExtraction as a dict for validation."""
     # ── Entities ─────────────────────────────────────────────────────────────
 
     # Candidate (LLMCandidate: full_name, email, phone, headline, summary)
@@ -567,98 +567,95 @@ def _build_kitchen_sink_profile() -> dict[str, Any]:
         ),
     }
 
-    # Locations (3) (Location: local_id, city, region, country_code, plus CanonicalExtraction)
+    # Locations
     locations = [
-        {"local_id": _local_id("loc", 1), "city": "San Francisco", "region": "CA", "country_code": "US", "canonical_name": "San Francisco", "observed_value": "San Francisco, CA, US", "extraction_confidence": 0.99},
-        {"local_id": _local_id("loc", 2), "city": "New York", "region": "NY", "country_code": "US", "canonical_name": "New York", "observed_value": "New York, NY, US", "extraction_confidence": 0.99},
-        {"local_id": _local_id("loc", 3), "city": "London", "region": None, "country_code": "GB", "canonical_name": "London", "observed_value": "London, GB", "extraction_confidence": 0.98},
+        {"local_id": _local_id("loc", 1), "city": "San Francisco", "region": "CA", "country_code": "US"},
+        {"local_id": _local_id("loc", 2), "city": "New York", "region": "NY", "country_code": "US"},
+        {"local_id": _local_id("loc", 3), "city": "London", "region": None, "country_code": "GB"},
     ]
 
-    # Organizations (4) (Organization: local_id, name, entity_type, industry, industry_canonical_name, industry_observed_value, industry_extraction_confidence, website, plus CanonicalExtraction)
+    # Organizations
     organizations = [
-        {"local_id": _local_id("org", 1), "name": "TechCorp Global", "entity_type": "company", "industry": "Technology", "industry_canonical_name": "Technology", "industry_observed_value": "Technology", "industry_extraction_confidence": 0.99, "website": "https://techcorp.example.test", "canonical_name": "TechCorp Global", "observed_value": "TechCorp Global", "extraction_confidence": 0.99},
-        {"local_id": _local_id("org", 2), "name": "DataFlow Inc", "entity_type": "company", "industry": "Data Analytics", "industry_canonical_name": "Data Analytics", "industry_observed_value": "Data Analytics", "industry_extraction_confidence": 0.98, "website": "https://dataflow.example.test", "canonical_name": "DataFlow Inc", "observed_value": "DataFlow Inc", "extraction_confidence": 0.98},
-        {"local_id": _local_id("org", 3), "name": "CloudScale Labs", "entity_type": "company", "industry": "Cloud Infrastructure", "industry_canonical_name": "Cloud Infrastructure", "industry_observed_value": "Cloud Infrastructure", "industry_extraction_confidence": 0.98, "website": "https://cloudscale.example.test", "canonical_name": "CloudScale Labs", "observed_value": "CloudScale Labs", "extraction_confidence": 0.97},
-        {"local_id": _local_id("org", 4), "name": "OpenSource Foundation", "entity_type": "non-profit", "industry": "Non-profit", "industry_canonical_name": "Non-profit", "industry_observed_value": "Non-profit", "industry_extraction_confidence": 0.95, "website": "https://osf.example.test", "canonical_name": "OpenSource Foundation", "observed_value": "OpenSource Foundation", "extraction_confidence": 0.95},
+        {"local_id": _local_id("org", 1), "name": "TechCorp Global", "entity_type": "company", "industry": "Technology", "website": "https://techcorp.example.test"},
+        {"local_id": _local_id("org", 2), "name": "DataFlow Inc", "entity_type": "company", "industry": "Data Analytics", "website": "https://dataflow.example.test"},
+        {"local_id": _local_id("org", 3), "name": "CloudScale Labs", "entity_type": "company", "industry": "Cloud Infrastructure", "website": "https://cloudscale.example.test"},
+        {"local_id": _local_id("org", 4), "name": "OpenSource Foundation", "entity_type": "non-profit", "industry": "Non-profit", "website": "https://osf.example.test"},
     ]
 
-    # Roles (5) (LLMRole: local_id, title, description, employment_type, plus CanonicalExtraction)
+    # Roles
     roles = [
-        {"local_id": _local_id("role", 1), "title": "Principal Engineer", "description": "Lead architecture for distributed graph platform serving 10M+ nodes. Manage team of 15 engineers.", "employment_type": "full-time", "canonical_name": "Principal Engineer", "observed_value": "Principal Engineer", "extraction_confidence": 0.99},
-        {"local_id": _local_id("role", 2), "title": "Senior Staff Engineer", "description": "Designed and built real-time ML feature store on Kubernetes. Reduced latency by 40%.", "employment_type": "full-time", "canonical_name": "Senior Staff Engineer", "observed_value": "Senior Staff Engineer", "extraction_confidence": 0.98},
-        {"local_id": _local_id("role", 3), "title": "Lead Data Engineer", "description": "Built petabyte-scale ETL pipelines with Airflow, Spark, and PostgreSQL. Mentored 8 engineers.", "employment_type": "full-time", "canonical_name": "Lead Data Engineer", "observed_value": "Lead Data Engineer", "extraction_confidence": 0.98},
-        {"local_id": _local_id("role", 4), "title": "Senior Software Engineer", "description": "Developed microservices platform on AWS using Docker and Kubernetes. CI/CD automation.", "employment_type": "full-time", "canonical_name": "Senior Software Engineer", "observed_value": "Senior Software Engineer", "extraction_confidence": 0.97},
-        {"local_id": _local_id("role", 5), "title": "Software Engineer", "description": "Contributed to core PostgreSQL and Neo4j drivers. Community management and documentation.", "employment_type": "full-time", "canonical_name": "Software Engineer", "observed_value": "Software Engineer", "extraction_confidence": 0.95},
+        {"local_id": _local_id("role", 1), "title": "Principal Engineer", "description": "Lead architecture for distributed graph platform serving 10M+ nodes. Manage team of 15 engineers.", "employment_type": "full-time"},
+        {"local_id": _local_id("role", 2), "title": "Senior Staff Engineer", "description": "Designed and built real-time ML feature store on Kubernetes. Reduced latency by 40%.", "employment_type": "full-time"},
+        {"local_id": _local_id("role", 3), "title": "Lead Data Engineer", "description": "Built petabyte-scale ETL pipelines with Airflow, Spark, and PostgreSQL. Mentored 8 engineers.", "employment_type": "full-time"},
+        {"local_id": _local_id("role", 4), "title": "Senior Software Engineer", "description": "Developed microservices platform on AWS using Docker and Kubernetes. CI/CD automation.", "employment_type": "full-time"},
+        {"local_id": _local_id("role", 5), "title": "Software Engineer", "description": "Contributed to core PostgreSQL and Neo4j drivers. Community management and documentation.", "employment_type": "full-time"},
     ]
 
     # Projects (6) (LLMProject: local_id, name, project_type, description, start_date, end_date)
     projects = [
-        {"local_id": _local_id("proj", 1), "name": "GraphML Platform", "project_type": "ML Platform", "description": "End-to-end ML pipeline on Neo4j graph database with GraphSAGE embeddings.", "start_date": date(2023, 1, 1), "end_date": None},
-        {"local_id": _local_id("proj", 2), "name": "Real-time Feature Store", "project_type": "Data Platform", "description": "Sub-millisecond feature serving for ML models using Redis and PostgreSQL.", "start_date": date(2021, 6, 1), "end_date": date(2023, 12, 31)},
-        {"local_id": _local_id("proj", 3), "name": "DataLineage Tracker", "project_type": "Data Pipeline", "description": "Automated data lineage across 500+ pipelines using Neo4j and OpenLineage.", "start_date": date(2020, 1, 1), "end_date": date(2022, 6, 30)},
-        {"local_id": _local_id("proj", 4), "name": "Cloud Cost Optimizer", "project_type": "Cloud Tool", "description": "ML-driven AWS cost optimization saving $2M/year. React dashboard + Python backend.", "start_date": date(2018, 3, 1), "end_date": date(2020, 12, 31)},
-        {"local_id": _local_id("proj", 5), "name": "Distributed Task Queue", "project_type": "Infrastructure", "description": "High-throughput task queue with exactly-once semantics. Rust core, Python bindings.", "start_date": date(2015, 7, 1), "end_date": date(2018, 2, 28)},
-        {"local_id": _local_id("proj", 6), "name": "PostgreSQL Extension for Graph", "project_type": "Database Extension", "description": "Native graph querying extension for PostgreSQL. C implementation with SQL API.", "start_date": date(2012, 1, 1), "end_date": date(2014, 12, 31)},
+        {"local_id": _local_id("project", 1), "name": "GraphML Platform", "project_type": "ML Platform", "description": "End-to-end ML pipeline on Neo4j graph database with GraphSAGE embeddings.", "start_date": date(2023, 1, 1), "end_date": None},
+        {"local_id": _local_id("project", 2), "name": "Real-time Feature Store", "project_type": "Data Platform", "description": "Sub-millisecond feature serving for ML models using Redis and PostgreSQL.", "start_date": date(2021, 6, 1), "end_date": date(2023, 12, 31)},
+        {"local_id": _local_id("project", 3), "name": "DataLineage Tracker", "project_type": "Data Pipeline", "description": "Automated data lineage across 500+ pipelines using Neo4j and OpenLineage.", "start_date": date(2020, 1, 1), "end_date": date(2022, 6, 30)},
+        {"local_id": _local_id("project", 4), "name": "Cloud Cost Optimizer", "project_type": "Cloud Tool", "description": "ML-driven AWS cost optimization saving $2M/year. React dashboard + Python backend.", "start_date": date(2018, 3, 1), "end_date": date(2020, 12, 31)},
+        {"local_id": _local_id("project", 5), "name": "Distributed Task Queue", "project_type": "Infrastructure", "description": "High-throughput task queue with exactly-once semantics. Rust core, Python bindings.", "start_date": date(2015, 7, 1), "end_date": date(2018, 2, 28)},
+        {"local_id": _local_id("project", 6), "name": "PostgreSQL Extension for Graph", "project_type": "Database Extension", "description": "Native graph querying extension for PostgreSQL. C implementation with SQL API.", "start_date": date(2012, 1, 1), "end_date": date(2014, 12, 31)},
     ]
 
-    # Skills (25) (Skill: local_id, name, canonical_name, category, plus CanonicalExtraction: canonical_name, observed_value, extraction_confidence)
+    # Skills
     # Note: category is a free string in schema, but we use controlled categories
     skill_defs = [
         # Languages
-        ("skill-1", "Python", "Python", "LANGUAGE", 0.95),
-        ("skill-2", "Rust", "Rust", "LANGUAGE", 0.95),
-        ("skill-3", "TypeScript", "TypeScript", "LANGUAGE", 0.93),
-        ("skill-4", "Go", "Go", "LANGUAGE", 0.92),
-        ("skill-5", "C", "C", "LANGUAGE", 0.94),
+        ("skill-1", "Python", "LANGUAGE"),
+        ("skill-2", "Rust", "LANGUAGE"),
+        ("skill-3", "TypeScript", "LANGUAGE"),
+        ("skill-4", "Go", "LANGUAGE"),
+        ("skill-5", "C", "LANGUAGE"),
         # Frameworks
-        ("skill-6", "React", "React", "FRAMEWORK", 0.96),
-        ("skill-7", "FastAPI", "FastAPI", "FRAMEWORK", 0.97),
-        ("skill-8", "Django", "Django", "FRAMEWORK", 0.93),
-        ("skill-9", "Airflow", "Airflow", "FRAMEWORK", 0.94),
+        ("skill-6", "React", "FRAMEWORK"),
+        ("skill-7", "FastAPI", "FRAMEWORK"),
+        ("skill-8", "Django", "FRAMEWORK"),
+        ("skill-9", "Airflow", "FRAMEWORK"),
         # Tools
-        ("skill-10", "PostgreSQL", "PostgreSQL", "TOOL", 0.98),
-        ("skill-11", "Neo4j", "Neo4j", "TOOL", 0.97),
-        ("skill-12", "Redis", "Redis", "TOOL", 0.95),
-        ("skill-13", "Docker", "Docker", "TOOL", 0.98),
-        ("skill-14", "Kubernetes", "Kubernetes", "TOOL", 0.97),
-        ("skill-15", "AWS", "AWS", "TOOL", 0.98),
-        ("skill-16", "Git", "Git", "TOOL", 0.99),
-        ("skill-17", "CI/CD", "CI/CD", "TOOL", 0.94),
+        ("skill-10", "PostgreSQL", "TOOL"),
+        ("skill-11", "Neo4j", "TOOL"),
+        ("skill-12", "Redis", "TOOL"),
+        ("skill-13", "Docker", "TOOL"),
+        ("skill-14", "Kubernetes", "TOOL"),
+        ("skill-15", "AWS", "TOOL"),
+        ("skill-16", "Git", "TOOL"),
+        ("skill-17", "CI/CD", "TOOL"),
         # Domain
-        ("skill-18", "Machine Learning", "Machine Learning", "DOMAIN", 0.96),
-        ("skill-19", "Graph Databases", "Graph Databases", "DOMAIN", 0.95),
-        ("skill-20", "Distributed Systems", "Distributed Systems", "DOMAIN", 0.95),
-        ("skill-21", "Data Engineering", "Data Engineering", "DOMAIN", 0.94),
-        ("skill-22", "System Design", "System Design", "DOMAIN", 0.96),
+        ("skill-18", "Machine Learning", "DOMAIN"),
+        ("skill-19", "Graph Databases", "DOMAIN"),
+        ("skill-20", "Distributed Systems", "DOMAIN"),
+        ("skill-21", "Data Engineering", "DOMAIN"),
+        ("skill-22", "System Design", "DOMAIN"),
         # Soft
-        ("skill-23", "Leadership", "Leadership", "SOFT", 0.92),
-        ("skill-24", "Agile", "Agile", "SOFT", 0.93),
-        ("skill-25", "Mentoring", "Mentoring", "SOFT", 0.90),
+        ("skill-23", "Leadership", "SOFT"),
+        ("skill-24", "Agile", "SOFT"),
+        ("skill-25", "Mentoring", "SOFT"),
     ]
 
     skills = []
-    for local_id, name, canonical, category, conf in skill_defs:
+    for local_id, name, category in skill_defs:
         skills.append({
             "local_id": local_id,
             "name": name,
-            "canonical_name": canonical,
-            "category": category,
-            "observed_value": name,
-            "extraction_confidence": conf,
+            "category":category.lower(),"evidence":"stated",
         })
 
     # Languages (2)
     languages = [
-        {"local_id": _local_id("lang", 1), "iso_code": "en", "name": "English", "canonical_name": "English", "observed_value": "English - fluent", "extraction_confidence": 0.99},
-        {"local_id": _local_id("lang", 2), "iso_code": "es", "name": "Spanish", "canonical_name": "Spanish", "observed_value": "Spanish - professional", "extraction_confidence": 0.90},
+        {"local_id": _local_id("lang", 1), "iso_code": "en", "name": "English"},
+        {"local_id": _local_id("lang", 2), "iso_code": "es", "name": "Spanish"},
     ]
 
     # Certifications (4) - 2 expired
     certifications = [
-        {"local_id": _local_id("cert", 1), "name": "AWS Solutions Architect Professional", "issuer": "Amazon Web Services", "canonical_name": "AWS Solutions Architect Professional", "observed_value": "AWS Certified Solutions Architect - Professional", "extraction_confidence": 0.98},
-        {"local_id": _local_id("cert", 2), "name": "Certified Kubernetes Administrator", "issuer": "CNCF", "canonical_name": "Certified Kubernetes Administrator", "observed_value": "CKA", "extraction_confidence": 0.95},
-        {"local_id": _local_id("cert", 3), "name": "PostgreSQL 12 Associate", "issuer": "EDB", "canonical_name": "PostgreSQL 12 Associate", "observed_value": "PostgreSQL 12 Associate", "extraction_confidence": 0.90},
-        {"local_id": _local_id("cert", 4), "name": "TensorFlow Developer Certificate", "issuer": "Google", "canonical_name": "TensorFlow Developer Certificate", "observed_value": "TensorFlow Developer", "extraction_confidence": 0.85},
+        {"local_id": _local_id("cert", 1), "name": "AWS Solutions Architect Professional", "issuer": "Amazon Web Services"},
+        {"local_id": _local_id("cert", 2), "name": "Certified Kubernetes Administrator", "issuer": "CNCF"},
+        {"local_id": _local_id("cert", 3), "name": "PostgreSQL 12 Associate", "issuer": "EDB"},
+        {"local_id": _local_id("cert", 4), "name": "TensorFlow Developer Certificate", "issuer": "Google"},
     ]
 
     # ── Link Tables ──────────────────────────────────────────────────────────
@@ -683,27 +680,6 @@ def _build_kitchen_sink_profile() -> dict[str, Any]:
     for ro in role_organizations:
         EXPECTED_ROLE_ORGS.add((ro["role_ref"], ro["organization_ref"]))
 
-    # candidate_skills (25) - all skills
-    # Map skill index to proficiency level
-    skill_proficiency_map = {
-        "skill-1": "expert", "skill-2": "expert", "skill-3": "advanced", "skill-4": "advanced", "skill-5": "expert",
-        "skill-6": "expert", "skill-7": "expert", "skill-8": "advanced", "skill-9": "expert",
-        "skill-10": "expert", "skill-11": "expert", "skill-12": "expert", "skill-13": "expert", "skill-14": "expert", "skill-15": "expert",
-        "skill-16": "expert", "skill-17": "expert",
-        "skill-18": "expert", "skill-19": "expert", "skill-20": "expert", "skill-21": "expert", "skill-22": "expert",
-        "skill-23": "expert", "skill-24": "expert", "skill-25": "expert",
-    }
-    candidate_skills = []
-    for s in skills:
-        prof = skill_proficiency_map.get(s["local_id"], "advanced")
-        candidate_skills.append({
-            "skill_ref": s["local_id"],
-            "proficiency": prof,
-            "proficiency_canonical_name": prof.capitalize(),
-            "proficiency_observed_value": prof,
-            "proficiency_extraction_confidence": 0.9,
-        })
-
     # role_skills (30) - exactly 5 roles × 6 skills each = 30
     role_skill_assignments = {
         _local_id("role", 1): [_local_id("skill", i) for i in [1, 6, 10, 15, 13, 14]],      # 6: Python, React, PostgreSQL, AWS, Docker, Kubernetes
@@ -713,39 +689,21 @@ def _build_kitchen_sink_profile() -> dict[str, Any]:
         _local_id("role", 5): [_local_id("skill", i) for i in [5, 10, 1, 16, 20, 22]],      # 6: C, PostgreSQL, Python, Git, Distributed Systems, System Design
     }
 
-    role_skills = []
     for role_ref, skill_refs in role_skill_assignments.items():
-        for skill_ref in skill_refs:
-            role_skills.append({"role_ref": role_ref, "skill_ref": skill_ref, "is_primary": True})
-            EXPECTED_ROLE_SKILLS.add((role_ref, skill_ref))
-
-    # candidate_projects (6) - all 6 projects
-    candidate_projects = [{"project_ref": p["local_id"]} for p in projects]
+        EXPECTED_ROLE_SKILLS.update((role_ref, skill_ref) for skill_ref in skill_refs)
 
     # project_skills (24) - exactly 6 projects × 4 skills each = 24
     project_skill_assignments = {
-        _local_id("proj", 1): [_local_id("skill", i) for i in [1, 11, 18, 13]],    # 4: Python, Neo4j, ML, Docker
-        _local_id("proj", 2): [_local_id("skill", i) for i in [1, 10, 12, 15]],    # 4: Python, PostgreSQL, Redis, AWS
-        _local_id("proj", 3): [_local_id("skill", i) for i in [1, 11, 10, 13]],    # 4: Python, Neo4j, PostgreSQL, Docker
-        _local_id("proj", 4): [_local_id("skill", i) for i in [6, 1, 15, 18]],     # 4: React, Python, AWS, ML
-        _local_id("proj", 5): [_local_id("skill", i) for i in [1, 4, 10, 13]],     # 4: Python, Go, PostgreSQL, Docker
-        _local_id("proj", 6): [_local_id("skill", i) for i in [5, 10, 1, 13]],     # 4: C, PostgreSQL, Python, Docker
+        _local_id("project", 1): [_local_id("skill", i) for i in [1, 11, 18, 13]],    # 4: Python, Neo4j, ML, Docker
+        _local_id("project", 2): [_local_id("skill", i) for i in [1, 10, 12, 15]],    # 4: Python, PostgreSQL, Redis, AWS
+        _local_id("project", 3): [_local_id("skill", i) for i in [1, 11, 10, 13]],    # 4: Python, Neo4j, PostgreSQL, Docker
+        _local_id("project", 4): [_local_id("skill", i) for i in [6, 1, 15, 18]],     # 4: React, Python, AWS, ML
+        _local_id("project", 5): [_local_id("skill", i) for i in [1, 4, 10, 13]],     # 4: Python, Go, PostgreSQL, Docker
+        _local_id("project", 6): [_local_id("skill", i) for i in [5, 10, 1, 13]],     # 4: C, PostgreSQL, Python, Docker
     }
 
-    project_skills = []
     for proj_ref, skill_refs in project_skill_assignments.items():
-        for skill_ref in skill_refs:
-            project_skills.append({"project_ref": proj_ref, "skill_ref": skill_ref, "is_primary": True})
-            EXPECTED_PROJECT_SKILLS.add((proj_ref, skill_ref))
-
-    # candidate_languages (2)
-    candidate_languages = [
-        {"language_ref": _local_id("lang", 1), "proficiency": "fluent", "proficiency_canonical_name": "Fluent", "proficiency_observed_value": "fluent", "proficiency_extraction_confidence": 0.99, "is_native": True},
-        {"language_ref": _local_id("lang", 2), "proficiency": "professional", "proficiency_canonical_name": "Professional", "proficiency_observed_value": "professional", "proficiency_extraction_confidence": 0.90, "is_native": False},
-    ]
-
-    # candidate_locations (3)
-    candidate_locations = [{"location_ref": loc["local_id"]} for loc in locations]
+        EXPECTED_PROJECT_SKILLS.update((proj_ref, skill_ref) for skill_ref in skill_refs)
 
     # candidate_certifications (4)
     candidate_certifications = [
@@ -755,32 +713,31 @@ def _build_kitchen_sink_profile() -> dict[str, Any]:
         {"certification_ref": _local_id("cert", 4), "credential_id": "TFDC-2021-112233", "issue_date": date(2021, 5, 20), "expiry_date": date(2024, 5, 20), "credential_url": "https://www.tensorflow.org/certificate"},
     ]
 
-    # ── Build LLMProfile ─────────────────────────────────────────────────────
+    return dict(candidate=candidate,locations=locations,roles=roles,projects=projects,skills=skills,
+                languages=languages,organizations=organizations,certifications=certifications,
+                role_organizations=role_organizations,candidate_roles=candidate_roles,
+                role_skills=role_skill_assignments,project_skills=project_skill_assignments,
+                candidate_certifications=candidate_certifications)
+
+
+def kitchen_sink_extraction() -> dict[str,Any]:
+    """Provider facts for the PDF. Only the first city is the current residence."""
+    data=_build_kitchen_sink_profile()
+    skills={s["local_id"]:{k:v for k,v in s.items() if k!="local_id"} for s in data["skills"]}
+    orgs={org["local_id"]:{"name":org["name"]} for org in data["organizations"]}
     return {
-        "schema_version": "candidate-profile-v1",
-        "candidate": candidate,
-        "roles": [
-            {k: v for k, v in r.items() if k != "company" and k != "location_id" and k != "is_current"}
-            for r in roles
-        ],
-        "organizations": organizations,
-        "projects": projects,
-        "skills": skills,
-        "languages": languages,
-        "locations": [{"local_id": location["local_id"], "city": location["city"], "region": location["region"], "country_code": location["country_code"]} for location in locations],
-        "certifications": [
-            {k: v for k, v in c.items() if k not in ("credential_id", "issue_date", "expiry_date", "credential_url")}
-            for c in certifications
-        ],
-        "candidate_roles": candidate_roles,
-        "role_organizations": role_organizations,
-        "candidate_skills": candidate_skills,
-        "role_skills": role_skills,
-        "candidate_projects": candidate_projects,
-        "project_skills": project_skills,
-        "candidate_languages": candidate_languages,
-        "candidate_locations": candidate_locations,
-        "candidate_certifications": candidate_certifications,
+        "schema_version":"candidate-profile-v2","candidate":data["candidate"],
+        "location":{"city":"San Francisco","country":"United States"},
+        "skills":list(skills.values()),
+        "roles":[{"title":r["title"],"description":r["description"],"organization":orgs[link["organization_ref"]],
+                  "periods":[{"from":period["from_date"],"to":period["to_date"],"is_current":period["is_current"],"engagement_type":r["employment_type"]}],
+                  "skills":[skills[key] for key in data["role_skills"][r["local_id"]]]}
+                 for r,period,link in zip(data["roles"],data["candidate_roles"],data["role_organizations"],strict=True)],
+        "projects":[{"name":project["name"],"description":project["description"],"project_type":"professional",
+                     "skills":[skills[key] for key in data["project_skills"][project["local_id"]]]}
+                    for project in data["projects"]],
+        "languages":[{"name":language["name"],"proficiency":level} for language,level in zip(data["languages"],("fluent","professional"),strict=True)],
+        "certifications":[{"name":cert["name"],"issuer":cert["issuer"]} for cert in data["certifications"]],
     }
 
 
@@ -836,7 +793,7 @@ def _render_resume_text(profile: dict[str, Any]) -> list[str]:
     from collections import defaultdict
     by_cat = defaultdict(list)
     for s in profile["skills"]:
-        by_cat[s["category"]].append(s["name"])
+        by_cat[s["category"].upper()].append(s["name"])
     for cat in ["LANGUAGE", "FRAMEWORK", "TOOL", "DOMAIN", "SOFT"]:
         if by_cat[cat]:
             lines.append(f"{cat.title()}: {', '.join(by_cat[cat])}")
@@ -875,7 +832,7 @@ def generate_comprehensive_kitchen_sink() -> dict[str, Any]:
     Generate the comprehensive kitchen sink fixture.
 
     Returns a dict with:
-      - 'profile': the expected ParsedProfile dict (for validation)
+      - 'profile': the expected CVExtraction dict (for validation)
       - 'pdf_path': Path to generated PDF
       - 'docx_path': Path to generated DOCX
     """
@@ -907,7 +864,7 @@ def generate_comprehensive_kitchen_sink() -> dict[str, Any]:
                         "minimumProjects": 6,
                         "minimumSkills": 25,
                         "minimumLanguages": 2,
-                        "minimumLocations": 3,
+                        "minimumLocations": 1,
                         "minimumCertifications": 4,
                     },
                 },
@@ -919,7 +876,7 @@ def generate_comprehensive_kitchen_sink() -> dict[str, Any]:
         )
 
     return {
-        "profile": profile,
+        "profile": kitchen_sink_extraction(),
         "pdf_path": pdf_path,
         "docx_path": docx_path,
     }

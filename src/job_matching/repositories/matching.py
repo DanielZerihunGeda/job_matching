@@ -16,7 +16,9 @@ _DOMAIN_LOOKUPS: Final[dict[str, tuple[str, str, str, str]]] = {
     "certification": ("Certification", "canonicalKey", "name", "normalizedAliases"),
     "role_title": ("Role", "titleCanonicalKey", "title", "titleNormalizedAliases"),
     "industry": ("Organization", "industryCanonicalKey", "industry", "industryNormalizedAliases"),
-    "employment_type": ("Role", "employmentTypeCanonicalKey", "employmentType", "employmentTypeNormalizedAliases"),
+    "certification_issuer": ("Certification","issuerCanonicalKey","issuer","issuerNormalizedAliases"),
+    "country": ("Location","countryCanonicalKey","country","countryNormalizedAliases"),
+    "city": ("Location","cityCanonicalKey","city","normalizedAliases"),
 }
 
 ELIGIBLE_CANDIDATES_QUERY: Final = """CYPHER 25
@@ -26,10 +28,6 @@ WHERE candidate.candidateId IS NOT NULL
   AND all(key IN $countryKeys WHERE EXISTS {
     MATCH (candidate)-[:LOCATED_IN]->(location:Location)
     WHERE location.countryCanonicalKey = key
-  })
-  AND all(key IN $regionKeys WHERE EXISTS {
-    MATCH (candidate)-[:LOCATED_IN]->(location:Location)
-    WHERE location.regionCanonicalKey = key
   })
   AND all(key IN $cityKeys WHERE EXISTS {
     MATCH (candidate)-[:LOCATED_IN]->(location:Location)
@@ -51,16 +49,17 @@ RETURN candidate.candidateId AS candidateId,
             RETURN {key:language.canonicalKey, normalized:language.normalizedName,
                     proficiencyKey:rel.proficiencyCanonicalKey, native:rel.isNative} AS item } AS languages,
   COLLECT { MATCH (candidate)-[:LOCATED_IN]->(location:Location)
-            RETURN {cityKey:location.cityCanonicalKey, regionKey:location.regionCanonicalKey,
+            RETURN {cityKey:location.cityCanonicalKey,
                     countryKey:location.countryCanonicalKey} AS item } AS locations,
   COLLECT { MATCH (candidate)-[:CERTIFIED_IN]->(certification:Certification)
             RETURN {key:certification.canonicalKey, issuerKey:certification.issuerCanonicalKey,
                     normalized:certification.normalizedComposite} AS item } AS certifications,
   COLLECT { MATCH (candidate)-[rel:HAS_EXPERIENCE_IN]->(role:Role)
+            WITH role,collect(DISTINCT rel.engagementType) AS types,
+                 sum(rel.tenureYears) AS tenure,count(rel.tenureYears) AS known
             RETURN {titleKey:role.titleCanonicalKey, normalizedTitle:role.normalizedTitle,
-                    employmentTypeKey:role.employmentTypeCanonicalKey,
-                    tenureYears:rel.tenureYears} AS item } AS roles,
-  COLLECT { MATCH (candidate)-[:HAS_EXPERIENCE_IN]->(:Role)-[:HAS_EXPERIENCE_AT]->(org:Organization)
+                    engagementTypes:types,tenureYears:CASE WHEN known>0 THEN tenure END} AS item } AS roles,
+  COLLECT { MATCH (candidate)-[:HAS_EXPERIENCE_IN]->(:Role)-[:AT]->(org:Organization)
             RETURN {industryKey:org.industryCanonicalKey} AS item } AS industries
 ORDER BY candidateId
 """
@@ -69,7 +68,7 @@ EXACT_ROLE_SEMANTIC_QUERY: Final = """CYPHER 25
 UNWIND $candidateIds AS requestedId
 MATCH (candidate:Candidate {candidateId: requestedId})-[:HAS_EXPERIENCE_IN]->(node:Role)
 WHERE node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
-RETURN candidate.candidateId AS candidateId, node.roleId AS nodeId,
+RETURN DISTINCT candidate.candidateId AS candidateId, node.roleId AS nodeId,
        vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
 ORDER BY candidateId, score DESC, nodeId
 LIMIT $semanticResultLimit
@@ -77,9 +76,9 @@ LIMIT $semanticResultLimit
 
 EXACT_PROJECT_SEMANTIC_QUERY: Final = """CYPHER 25
 UNWIND $candidateIds AS requestedId
-MATCH (candidate:Candidate {candidateId: requestedId})-[:HAS_PROJECT_EXP]->(node:Project)
+MATCH (candidate:Candidate {candidateId: requestedId})-[:HAS_EXPERIENCE_IN*0..1]->()-[:HAS_PROJECT]->(node:Project)
 WHERE node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
-RETURN candidate.candidateId AS candidateId, node.projectId AS nodeId,
+RETURN DISTINCT candidate.candidateId AS candidateId, node.projectId AS nodeId,
        vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
 ORDER BY candidateId, score DESC, nodeId
 LIMIT $semanticResultLimit
@@ -92,7 +91,7 @@ MATCH (candidate:Candidate)-[:HAS_EXPERIENCE_IN]->(node)
 WHERE candidate.candidateId IN $candidateIds
   AND node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
 WITH candidate, node, vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
-RETURN candidate.candidateId AS candidateId, node.roleId AS nodeId, score
+RETURN DISTINCT candidate.candidateId AS candidateId, node.roleId AS nodeId, score
 ORDER BY score DESC, candidateId, nodeId
 LIMIT $semanticResultLimit
 """
@@ -100,11 +99,11 @@ LIMIT $semanticResultLimit
 ANN_PROJECT_SEMANTIC_QUERY: Final = """CYPHER 25
 CALL db.index.vector.queryNodes('project_embedding_vector_idx', $annTopK, $queryEmbedding)
 YIELD node, score AS annScore
-MATCH (candidate:Candidate)-[:HAS_PROJECT_EXP]->(node)
+MATCH (candidate:Candidate)-[:HAS_EXPERIENCE_IN*0..1]->()-[:HAS_PROJECT]->(node)
 WHERE candidate.candidateId IN $candidateIds
   AND node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
 WITH candidate, node, vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
-RETURN candidate.candidateId AS candidateId, node.projectId AS nodeId, score
+RETURN DISTINCT candidate.candidateId AS candidateId, node.projectId AS nodeId, score
 ORDER BY score DESC, candidateId, nodeId
 LIMIT $semanticResultLimit
 """
@@ -122,7 +121,8 @@ class CandidateFacts:
 
 
 class CandidateMatchRepository:
-    def __init__(self, connector: Neo4jConnector, *, candidate_set_limit: int) -> None:
+    def __init__(self, connector: Neo4jConnector, *, candidate_set_limit: int,threshold:float=0.85) -> None:
+        self.threshold=threshold
         self.connector = connector
         self.candidate_set_limit = candidate_set_limit
 
@@ -139,6 +139,9 @@ class CandidateMatchRepository:
         )
 
         definition = _DOMAIN_LOOKUPS.get(domain)
+        if domain == "employment_type":
+            from job_matching.services.aliases import get_default_alias_resolver
+            return get_default_alias_resolver().resolve("employment_type", observed_value)
         if definition is None:
             return AliasResolution(
                 domain=domain,
@@ -177,7 +180,7 @@ class CandidateMatchRepository:
             if not exact:
                 method = "levenshtein"
             candidates[key] = (name, score, method)
-        threshold = 0.75
+        threshold = self.threshold
         best_score = max((item[1] for item in candidates.values()), default=0)
         best = {key: value for key, value in candidates.items() if value[1] == best_score and best_score >= threshold}
         status = "resolved" if len(best) == 1 else "ambiguous" if len(best) > 1 else "unresolved"
@@ -199,28 +202,22 @@ class CandidateMatchRepository:
 
     async def eligible_candidate_ids(self, hard: list[PlanSignal]) -> list[str]:
         countries: list[str] = []
-        regions: list[str] = []
         cities: list[str] = []
         for signal in hard:
             components = signal.canonical_components
             if signal.requirement_type == "country" and signal.canonical_key:
                 countries.append(signal.canonical_key)
-            elif signal.requirement_type == "region" and signal.canonical_key:
-                regions.append(signal.canonical_key)
             elif signal.requirement_type == "city" and signal.canonical_key:
                 cities.append(signal.canonical_key)
             elif components:
                 if components.country_key:
                     countries.append(components.country_key)
-                if components.region_key:
-                    regions.append(components.region_key)
                 if components.city_key:
                     cities.append(components.city_key)
         result = await self.connector.execute_read(
             ELIGIBLE_CANDIDATES_QUERY,
             {
                 "countryKeys": sorted(set(countries)),
-                "regionKeys": sorted(set(regions)),
                 "cityKeys": sorted(set(cities)),
                 "candidateSetLimit": self.candidate_set_limit + 1,
             },
@@ -264,7 +261,7 @@ class CandidateMatchRepository:
         definitions = {
             "eligible": (
                 ELIGIBLE_CANDIDATES_QUERY,
-                {"countryKeys": [], "regionKeys": [], "cityKeys": [], "candidateSetLimit": 10},
+                {"countryKeys": [], "cityKeys": [], "candidateSetLimit": 10},
             ),
             "facts": (CANDIDATE_FACTS_QUERY, {"candidateIds": []}),
             "exact_role": (EXACT_ROLE_SEMANTIC_QUERY, common),

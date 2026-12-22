@@ -18,14 +18,13 @@ from job_matching.services.aliases import AliasResolution, AliasResolver
 
 SEARCH_PLAN_VERSION = "candidate-search-plan-v1"
 
-_HARD_LOCATION_TYPES = frozenset({"country", "region", "city", "location"})
+_HARD_LOCATION_TYPES = frozenset({"country", "city", "location"})
 _DEFAULT_WEIGHTS = {
     "skill": 1.0,
     "certification": 1.0,
     "certification_issuer": 0.5,
     "language": 0.75,
     "country": 1.0,
-    "region": 1.0,
     "city": 1.0,
     "location": 1.0,
     "role_title": 1.25,
@@ -109,13 +108,9 @@ class SearchIntentResolver:
         country = self.aliases.resolve("country", value.country) if value.country else None
         context = {}
         if country and country.status == "resolved":
-            context["countryCode"] = country.canonical_display or ""
-        region = self.aliases.resolve("region", value.region, context=context) if value.region else None
-        if region and region.status == "resolved":
-            context["regionKey"] = region.canonical_key or ""
-            context.setdefault("countryCode", region.metadata.get("countryCode", ""))
+            context["countryCode"] = country.metadata.get("countryCode","")
         city = self.aliases.resolve("city", value.city, context=context) if value.city else None
-        decisions = [item for item in (country, region, city) if item is not None]
+        decisions = [item for item in (country, city) if item is not None]
         statuses = {item.status for item in decisions}
         status = "ambiguous" if "ambiguous" in statuses else "unresolved" if "unresolved" in statuses else "resolved"
         confidence = min((item.confidence for item in decisions), default=0)
@@ -124,14 +119,13 @@ class SearchIntentResolver:
         if status != "resolved":
             method = status
         display = ", ".join(
-            item.canonical_display for item in (city, region, country) if item and item.canonical_display
+            item.canonical_display for item in (city, country) if item and item.canonical_display
         ) or None
         return ResolvedRequirement(
             original=requirement,
             canonical_value=display,
             canonical_components=CanonicalComponents(
                 city_key=city.canonical_key if city else None,
-                region_key=region.canonical_key if region else None,
                 country_key=country.canonical_key if country else None,
             ),
             resolution_status=status,

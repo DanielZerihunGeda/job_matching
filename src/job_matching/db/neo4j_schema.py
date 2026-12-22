@@ -8,7 +8,7 @@ from typing import Any, Final
 
 from job_matching.db.neo4j import Neo4jConnector
 
-SCHEMA_VERSION: Final = "candidate-profile-v1"
+SCHEMA_VERSION: Final = "candidate-profile-v2"
 
 CONSTRAINTS: Final[tuple[str, ...]] = (
     "CYPHER 25 CREATE CONSTRAINT candidate_telegram_id_unique IF NOT EXISTS FOR (n:Candidate) REQUIRE n.telegramId IS UNIQUE",
@@ -22,6 +22,7 @@ CONSTRAINTS: Final[tuple[str, ...]] = (
     "CYPHER 25 CREATE CONSTRAINT location_id_unique IF NOT EXISTS FOR (n:Location) REQUIRE n.locationId IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT location_complete_key_unique IF NOT EXISTS FOR (n:Location) REQUIRE n.completeKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT certification_id_unique IF NOT EXISTS FOR (n:Certification) REQUIRE n.certificationId IS UNIQUE",
+    "CYPHER 25 CREATE CONSTRAINT organization_canonical_key_unique IF NOT EXISTS FOR (n:Organization) REQUIRE n.canonicalKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT skill_canonical_key_unique IF NOT EXISTS FOR (n:Skill) REQUIRE n.canonicalKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT language_canonical_key_unique IF NOT EXISTS FOR (n:Language) REQUIRE n.canonicalKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT certification_canonical_key_unique IF NOT EXISTS FOR (n:Certification) REQUIRE n.canonicalKey IS UNIQUE",
@@ -31,10 +32,11 @@ CONSTRAINTS: Final[tuple[str, ...]] = (
 INDEXES: Final[tuple[str, ...]] = (
     "CYPHER 25 CREATE INDEX skill_lookup_idx IF NOT EXISTS FOR (n:Skill) ON (n.lookupBucket, n.normalizedName)",
     "CYPHER 25 CREATE INDEX organization_lookup_idx IF NOT EXISTS FOR (n:Organization) ON (n.lookupBucket, n.normalizedName)",
-    "CYPHER 25 CREATE INDEX organization_disambiguated_lookup_idx IF NOT EXISTS FOR (n:Organization) ON (n.lookupBucket, n.normalizedName, n.website)",
     "CYPHER 25 CREATE INDEX certification_lookup_idx IF NOT EXISTS FOR (n:Certification) ON (n.lookupBucket, n.normalizedComposite)",
     "CYPHER 25 CREATE INDEX language_lookup_idx IF NOT EXISTS FOR (n:Language) ON (n.lookupBucket, n.normalizedName)",
     "CYPHER 25 CREATE INDEX location_lookup_idx IF NOT EXISTS FOR (n:Location) ON (n.lookupBucket, n.normalizedComposite)",
+    "CYPHER 25 CREATE INDEX role_owner_idx IF NOT EXISTS FOR (n:Role) ON (n.candidateId)",
+    "CYPHER 25 CREATE INDEX project_owner_idx IF NOT EXISTS FOR (n:Project) ON (n.candidateId)",
     "CYPHER 25 CREATE INDEX role_title_lookup_idx IF NOT EXISTS FOR (n:Role) ON (n.titleCanonicalKey, n.normalizedTitle)",
     "CYPHER 25 CREATE INDEX organization_industry_lookup_idx IF NOT EXISTS FOR (n:Organization) ON (n.industryCanonicalKey)",
 )

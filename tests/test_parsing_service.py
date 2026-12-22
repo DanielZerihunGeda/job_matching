@@ -5,17 +5,16 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from pydantic import ValidationError
 
 from job_matching.core.config import LLMSettings
 from job_matching.domain import ErrorCode, IngestionError
-from job_matching.schemas import LLMProfile
+from job_matching.schemas.extraction import CVExtraction
 from job_matching.services.parsing import (
     HTTPStructuredResumeLLM,
     LLMResult,
     ResumeParsingService,
 )
-from tests.test_profile_schema import minimal_payload
+from tests.test_profile_schema import nested_cv
 
 
 class SequenceProvider:
@@ -39,9 +38,7 @@ async def test_http_provider_sends_openai_compatible_structured_schema() -> None
         return httpx.Response(
             200,
             json={
-                "choices": [
-                    {"message": {"content": json.dumps(minimal_payload())}}
-                ],
+                "choices": [{"message": {"content": json.dumps(nested_cv())}}],
                 "usage": {"prompt_tokens": 10, "completion_tokens": 20},
             },
             headers={"x-request-id": "provider-request-id"},
@@ -59,7 +56,7 @@ async def test_http_provider_sends_openai_compatible_structured_schema() -> None
         )
         await provider.parse(
             "Synthetic resume",
-            LLMProfile.model_json_schema(),
+            CVExtraction.model_json_schema(),
             ("validation_error",),
         )
 
@@ -86,21 +83,24 @@ async def test_http_provider_sends_openai_compatible_structured_schema() -> None
 
     collect_formats(request_schema)
     assert "uri" not in formats
-    assert {"date", "uuid"} <= formats
+    assert "date" in formats and "uuid" not in formats
     assert object_count > 1
     assert captured["max_completion_tokens"] == 8000
     assert "max_tokens" not in captured
     assert "validation_categories" not in captured
     assert "validation_error" in captured["messages"][0]["content"]
-    assert "candidate-profile-v1" in captured["messages"][0]["content"]
-    assert "relationship reference" in captured["messages"][0]["content"]
+    assert "candidate-profile-v2" in captured["messages"][0]["content"]
+    assert all(
+        term not in captured["messages"][0]["content"]
+        for term in ("MUST", "CRITICAL", "Do not", "25", "relationship reference")
+    )
 
 
 @pytest.mark.asyncio
 async def test_invalid_then_valid_output_uses_safe_bounded_feedback() -> None:
-    invalid = minimal_payload()
-    invalid["candidate_skills"][0]["skill_ref"] = "missing"
-    provider = SequenceProvider([invalid, minimal_payload()])
+    invalid = nested_cv()
+    del invalid["candidate"]["full_name"]
+    provider = SequenceProvider([invalid, nested_cv()])
     service = ResumeParsingService(LLMSettings(validation_retries=1), provider)
     result = await service.parse(
         trusted_text="Synthetic resume",
@@ -110,12 +110,12 @@ async def test_invalid_then_valid_output_uses_safe_bounded_feedback() -> None:
     )
     assert result.validation_retries == 1
     assert provider.feedback[0] == ()
-    assert all("missing" not in category for category in provider.feedback[1])
+    assert "candidate.full_name: Field required" in provider.feedback[1]
 
 
 @pytest.mark.asyncio
 async def test_validation_exhaustion_is_terminal() -> None:
-    invalid = {"schema_version": "candidate-profile-v1"}
+    invalid = {"schema_version": "candidate-profile-v2"}
     service = ResumeParsingService(
         LLMSettings(validation_retries=1), SequenceProvider([invalid, invalid])
     )
@@ -132,9 +132,9 @@ async def test_validation_exhaustion_is_terminal() -> None:
 
 @pytest.mark.asyncio
 async def test_schema_version_mismatch_produces_actionable_retry_feedback() -> None:
-    invalid = minimal_payload()
+    invalid = nested_cv()
     invalid["schema_version"] = "unexpected-version"
-    provider = SequenceProvider([invalid, minimal_payload()])
+    provider = SequenceProvider([invalid, nested_cv()])
     service = ResumeParsingService(LLMSettings(validation_retries=1), provider)
 
     await service.parse(
@@ -144,22 +144,43 @@ async def test_schema_version_mismatch_produces_actionable_retry_feedback() -> N
         document_id=uuid4(),
     )
 
-    assert provider.feedback == [(), ("schema_version_mismatch",)]
+    assert provider.feedback == [(), ("schema_version: expected candidate-profile-v2",)]
 
 
-def test_reference_validation_feedback_is_specific_but_contains_no_values() -> None:
-    invalid = minimal_payload()
-    invalid["candidate_skills"][0]["skill_ref"] = "sensitive-missing-value"
+async def test_item_validation_feedback_is_specific_but_contains_no_values():
+    invalid = nested_cv()
+    invalid["roles"][0]["periods"] += [
+        {"from": "2023-01-01", "to": "2020-01-01"},
+        {"from": "private@example.org"},
+    ]
+    invalid["roles"][0]["periods"][0]["seniority"] = "L5"
+    invalid["location"] = {"city": "Remote", "country": "UTC+3"}
+    result = await ResumeParsingService(
+        LLMSettings(), SequenceProvider([invalid])
+    ).parse(
+        trusted_text="Resume", candidate_id=uuid4(), telegram_id=1, document_id=uuid4()
+    )
+    assert not result.validation_retries and len(result.profile.candidate_roles) == 1
+    assert not result.profile.locations
+    feedback = str(result.validation_warnings)
+    assert "private" not in feedback and "L5" not in feedback
+    assert (
+        "roles[0].periods[1]" in feedback
+        and "location" in feedback
+        and "seniority" in feedback
+    )
 
-    with pytest.raises(ValidationError) as captured:
-        LLMProfile.model_validate(invalid)
 
-    categories = ResumeParsingService._safe_categories(captured.value)
-    assert "dangling" in categories
-    assert all("sensitive-missing-value" not in category for category in categories)
-
-
-def test_llm_domain_schema_exposes_canonical_observed_and_confidence_fields() -> None:
-    schema = LLMProfile.model_json_schema()
-    skill = schema["$defs"]["Skill"]["properties"]
-    assert {"canonicalName", "observedValue", "extractionConfidence"} <= set(skill)
+def test_llm_domain_schema_exposes_definitions_and_enums():
+    schema = CVExtraction.model_json_schema()
+    for definition in [schema, *schema["$defs"].values()]:
+        for field in definition.get("properties", {}).values():
+            assert field["description"] and "do not" not in field["description"].lower()
+    for name in (
+        "Seniority",
+        "Proficiency",
+        "EngagementType",
+        "ProjectType",
+        "SkillCategory",
+    ):
+        assert schema["$defs"][name]["enum"]

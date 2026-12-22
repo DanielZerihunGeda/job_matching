@@ -10,7 +10,7 @@ from job_matching.core.config import Settings, WorkerSettings
 from job_matching.domain import ErrorCode, IngestionError, JobStage, JobState
 from job_matching.repositories import ClaimedJob
 from job_matching.repositories.processing import StoredExtraction
-from job_matching.schemas import LLMProfile, ParsedProfile
+from job_matching.schemas import ParsedProfile, ProfileFacts
 from job_matching.services.parsing import ParsedResult
 from job_matching.workers import ParsingWorker, retry_delay
 from tests.test_profile_schema import minimal_payload
@@ -135,8 +135,8 @@ class RecordingJobs:
 
 class SuccessfulParser:
     async def parse(self, **kwargs) -> ParsedResult:
-        profile = ParsedProfile.from_llm(
-            LLMProfile.model_validate(minimal_payload()),
+        profile = ParsedProfile.from_facts(
+            ProfileFacts.model_validate(minimal_payload()),
             candidate_id=kwargs["candidate_id"],
             telegram_id=kwargs["telegram_id"],
             document_id=kwargs["document_id"],

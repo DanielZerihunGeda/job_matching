@@ -38,7 +38,7 @@ runtime:
         test("parsed profile contains all expected entities and link tables", function () {
           const profile = res.body.profile;
           expect(profile).to.exist;
-          expect(profile.schema_version).to.equal("candidate-profile-v1");
+          expect(profile.schema_version).to.equal("candidate-profile-v2");
 
           // Entity counts (per spec)
           expect(profile.candidate).to.exist;
@@ -47,7 +47,7 @@ runtime:
           expect(profile.projects).to.have.length(6);
           expect(profile.skills).to.have.length(25);
           expect(profile.languages).to.have.length(2);
-          expect(profile.locations).to.have.length(3);
+          expect(profile.locations).to.have.length(1);
           expect(profile.certifications).to.have.length(4);
 
           // Link-table counts
@@ -58,21 +58,19 @@ runtime:
           expect(profile.candidate_projects).to.have.length(6);
           expect(profile.project_skills).to.have.length(24);   // 6 projects × 4 skills
           expect(profile.candidate_languages).to.have.length(2);
-          expect(profile.candidate_locations).to.have.length(3);
+          expect(profile.candidate_locations).to.have.length(1);
           expect(profile.candidate_certifications).to.have.length(4);
 
           // Canonical vocab coverage — all 10 controlled values present in skills
-          const canonicalNames = new Set(profile.skills.map(s => s.canonical_name));
+          const canonicalNames = new Set(profile.skills.map(s => s.name));
           const controlledVocab = [
             "Python", "React", "PostgreSQL", "AWS", "Docker",
             "Kubernetes", "Machine Learning", "System Design", "Leadership", "Agile"
           ];
           controlledVocab.forEach(v => expect(canonicalNames.has(v)).to.be.true);
 
-          // Confidence scores in [0.5, 1.0]
-          profile.skills.forEach(s => {
-            expect(s.extraction_confidence).to.be.gte(0.5);
-            expect(s.extraction_confidence).to.be.lte(1.0);
+          profile.candidate_skills.forEach(s => {
+            expect(s.evidence).to.be.oneOf(["stated", "inferred"]);
           });
 
           // No dangling references

@@ -5,12 +5,13 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from job_matching.schemas import LLMProfile, ParsedProfile
+from job_matching.schemas import ParsedProfile, ProfileFacts
+from job_matching.schemas.extraction import CVExtraction, to_parsed_profile
 
 
 def minimal_payload() -> dict:
     return {
-        "schema_version": "candidate-profile-v1",
+        "schema_version": "candidate-profile-v2",
         "candidate": {"full_name": "Synthetic Person"},
         "roles": [{"local_id": "role-1", "title": "Engineer"}],
         "organizations": [{"local_id": "org-1", "name": "Example Org"}],
@@ -18,7 +19,7 @@ def minimal_payload() -> dict:
         "skills": [{"local_id": "skill-1", "name": "Python"}],
         "languages": [{"local_id": "language-1", "name": "English", "iso_code": "en"}],
         "locations": [
-            {"local_id": "location-1", "city": "Test City", "country_code": "ET"}
+            {"local_id": "location-1", "city": "Test City", "country": "Ethiopia"}
         ],
         "certifications": [
             {"local_id": "cert-1", "name": "Example", "issuer": "Issuer"}
@@ -44,12 +45,12 @@ def minimal_payload() -> dict:
 
 
 def test_trusted_identity_is_injected_and_role_project_ids_are_deterministic() -> None:
-    payload = LLMProfile.model_validate(minimal_payload())
+    payload = ProfileFacts.model_validate(minimal_payload())
     candidate_id, document_id = uuid4(), uuid4()
-    first = ParsedProfile.from_llm(
+    first = ParsedProfile.from_facts(
         payload, candidate_id=candidate_id, telegram_id=123, document_id=document_id
     )
-    second = ParsedProfile.from_llm(
+    second = ParsedProfile.from_facts(
         payload, candidate_id=candidate_id, telegram_id=123, document_id=document_id
     )
     assert first.candidate.telegram_id == 123
@@ -58,23 +59,21 @@ def test_trusted_identity_is_injected_and_role_project_ids_are_deterministic() -
 
 
 def test_llm_cannot_supply_candidate_identity() -> None:
-    payload = minimal_payload()
+    payload = nested_cv()
     payload["candidate"]["telegram_id"] = 999
     with pytest.raises(ValidationError):
-        LLMProfile.model_validate(payload)
+        CVExtraction.model_validate(payload)
 
 
 def test_llm_cannot_supply_role_or_project_embeddings() -> None:
-    payload = minimal_payload()
-    payload["roles"][0].update(
-        embedding=[0.1, 0.2], embedding_model="untrusted-model"
-    )
+    payload = nested_cv()
+    payload["roles"][0].update(embedding=[0.1, 0.2], embedding_model="untrusted-model")
     payload["projects"][0].update(
         embedding=[0.1, 0.2], embedding_model="untrusted-model"
     )
 
     with pytest.raises(ValidationError):
-        LLMProfile.model_validate(payload)
+        CVExtraction.model_validate(payload)
 
 
 @pytest.mark.parametrize(
@@ -93,4 +92,94 @@ def test_invalid_graph_payloads_never_reach_projection(mutation: str) -> None:
     else:
         payload["languages"][0]["iso_code"] = "english"
     with pytest.raises(ValidationError):
-        LLMProfile.model_validate(payload)
+        ProfileFacts.model_validate(payload)
+
+
+def test_periods_are_unique_by_role_and_start_and_validate_project_links():
+    data = minimal_payload()
+    data["role_projects"] = [{"role_ref": "role-1", "project_ref": "project-1"}]
+    data["candidate_roles"] = [
+        {"role_ref": "role-1", "from_date": "2020-01-01", "seniority": "II"},
+        {"role_ref": "role-1", "from_date": "2023-01-01", "engagement_type": "FT"},
+    ]
+    profile = ProfileFacts.model_validate(data)
+    assert profile.candidate_roles[0].seniority == "mid"
+    assert profile.candidate_roles[1].engagement_type == "full-time"
+    data["candidate_roles"].append(data["candidate_roles"][1])
+    with pytest.raises(ValidationError, match="duplicate"):
+        ProfileFacts.model_validate(data)
+    data["candidate_roles"].pop()
+    for ref in ("role_ref", "project_ref"):
+        with pytest.raises(ValidationError, match="dangling"):
+            ProfileFacts.model_validate(
+                {**data, "role_projects": [{**data["role_projects"][0], ref: "bad"}]}
+            )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Sr", "senior"),
+        ("Snr", "senior"),
+        ("Jr", "junior"),
+        ("Mid-level", "mid"),
+        ("I", "junior"),
+        ("III", "senior"),
+        ("L5", None),
+        ("Wizard", None),
+    ],
+)
+def test_enum_warnings(raw, expected):
+    from job_matching.schemas.profile import CandidateRole
+
+    warnings = []
+    period = CandidateRole.model_validate(
+        {"role_ref": "r", "seniority": raw}, context={"warnings": warnings}
+    )
+    assert period.seniority == expected
+    assert len(warnings) == int(expected is None)
+
+
+def nested_cv():
+    return {
+        "schema_version": "candidate-profile-v2",
+        "candidate": {"full_name": "Synthetic Person"},
+        "roles": [
+            {
+                "title": "Developer",
+                "skills": [{"name": "Python", "evidence": "inferred"}],
+                "periods": [{"from": "2022-01-01"}],
+            }
+        ],
+        "projects": [{"name": "Search"}],
+        "skills": [{"name": "python", "evidence": "stated"}],
+    }
+
+
+def test_nested_cv_builds_all_links_and_merges_skill_evidence():
+    cv = nested_cv()
+    cv["roles"].append(
+        {
+            "title": "QA",
+            "organization": {"name": "Ease"},
+            "skills": [{"name": "Python"}],
+            "projects": [{"name": "Bot", "skills": [{"name": "Python"}]}],
+        }
+    )
+    profile = to_parsed_profile(
+        CVExtraction.model_validate(cv),
+        candidate_id=uuid4(),
+        telegram_id=12,
+        document_id=uuid4(),
+    )
+    assert len(profile.skills) == len(profile.candidate_skills) == 1
+    assert profile.candidate_skills[0].evidence == "stated"
+    assert len(profile.role_skills) == 2
+    assert (
+        len(profile.role_organizations)
+        == len(profile.role_projects)
+        == len(profile.project_skills)
+        == 1
+    )
+    assert profile.role_projects[0].role_ref == profile.roles[1].local_id
+    assert profile.candidate_projects[0].project_ref == profile.projects[1].local_id

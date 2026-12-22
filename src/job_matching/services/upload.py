@@ -8,8 +8,9 @@ import os
 import re
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path, PurePath
-from typing import Protocol
+from typing import Any, Protocol
 
 from fastapi import UploadFile
 
@@ -140,6 +141,7 @@ class UploadService:
                     }
                 )
             with stage("clamav.scan") as scan_stage:
+                scan_stage.input({"size":byte_count,"mime":expected_mime})
                 scan = await self.scanner.scan(path)
                 verdict = "clean" if scan.clean else "infected"
                 scan_stage.outcome(verdict)
@@ -174,7 +176,8 @@ class UploadService:
                 ),
             )
             try:
-                with stage("postgresql.accept"):
+                with stage("postgresql.accept") as acceptance:
+                    acceptance.input({"size":byte_count,"format":format_name,"scan":verdict})
                     accepted = await self.repository.accept(command)
                     set_trace(jobId=accepted.job_id)
             except IngestionError:
@@ -219,12 +222,12 @@ class UploadService:
             sanitized = f"resume{suffixes[-1]}"
         return sanitized, "PDF" if suffixes[-1] == ".pdf" else "DOCX"
 
-    async def _blocking(self, function: object, *args: object, **kwargs: object):
+    async def _blocking(self, function: Callable[...,Any], *args: object, **kwargs: object):
         """Isolate blocking filesystem/container work outside deterministic tests."""
 
         if self.settings.environment == "testing":
-            return function(*args, **kwargs)  # type: ignore[operator]
-        return await asyncio.to_thread(function, *args, **kwargs)  # type: ignore[arg-type]
+            return function(*args, **kwargs)
+        return await asyncio.to_thread(function, *args, **kwargs)
 
     @staticmethod
     def _validate_signature(path: Path, format_name: str, max_bytes: int) -> None:

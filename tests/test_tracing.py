@@ -179,7 +179,7 @@ def test_masking_before_truncation_and_trace_local_names():
                             "contact": Contact(
                                 full_name="Ada Blue", telegramId=456, links=["private"]
                             ),
-                            "text": "ADA BLUE one@example.org +251 91 555 1212 (212) 555-1212 091-234-5678 https://example.org/path @ada Telegram ID: 12345 github.com/ada",
+                            "text": "ADA BLUE one@example.org +251 91 555 1212 (212) 555-1212 091-234-5678 https://example.org/path @ada_dev Telegram ID: 12345 github.com/ada",
                         }
                     )
                     call.output({"detail": "界" * 40000})
@@ -340,3 +340,48 @@ def test_export_failure_does_not_log_exception_content(caplog):
     assert "sensitive-provider-detail" not in caplog.text
     assert "test_trace_export_failures_total" in metrics.render("test")
     assert before != metrics.render("test")
+
+
+def test_entity_names_dates_and_metrics_stay_readable():
+    from job_matching.tracing.privacy import Privacy
+
+    privacy = Privacy(b"test", 1)
+    privacy.register_name("Ada Blue")
+    public = [
+        "Python",
+        "Upwork",
+        "Ease Engineering",
+        "2024-03-01",
+        "2024-03",
+        "2021-06 – 2023-01",
+        "Recall@5",
+        "P@10",
+        "user@domain",
+    ]
+    masked = json.loads(
+        privacy(
+            {
+                "candidate": {
+                    "full_name": "Ada Blue",
+                    "email": "a@b.com",
+                    "phone": "0911234567",
+                },
+                "entities": [{"name": v} for v in public],
+                "project": {"name": "Ada Blue Portfolio"},
+                "contacts": [
+                    "+251 911 234 567",
+                    "0911234567",
+                    "(415) 555-0100",
+                    "@daniel_dev",
+                    "a@b.com",
+                ],
+            }
+        )
+    )
+    assert [v["name"] for v in masked["entities"]] == public
+    assert masked["project"]["name"] == masked["candidate"]["full_name"] + " Portfolio"
+    assert "Ada Blue" not in str(masked)
+    assert [v.split("_")[0] for v in masked["contacts"]] == ["[PHONE"] * 3 + [
+        "[TELEGRAM",
+        "[EMAIL",
+    ]

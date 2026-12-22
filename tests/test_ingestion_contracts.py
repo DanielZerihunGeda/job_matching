@@ -60,7 +60,7 @@ def test_status_profile_redacts_telegram_id() -> None:
     now = datetime.now(UTC)
     profile = ParsedProfile.model_validate(
         {
-            "schema_version": "candidate-profile-v1",
+            "schema_version": "candidate-profile-v2",
             "candidate": {
                 "candidate_id": uuid4(),
                 "telegram_id": 123456789,

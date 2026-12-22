@@ -42,10 +42,10 @@ class HTTPStructuredSearchLLM:
         prompt = (
             "Extract only recruiting requirements supported by the supplied job description. "
             f"Set schemaVersion exactly to {SEARCH_INTENT_SCHEMA_VERSION}. Preserve a short "
-            "supporting sourceText for each item and extractionConfidence. Mark requirements "
+            "supporting sourceText for each item. Mark requirements "
             "with canonicalName and preserve the JD spelling in observedValue. Mark requirements "
             "mandatory only when the text explicitly requires them. Use location for structured "
-            "city/region/country combinations and experience for numeric years. Put role or project "
+            "city/country combinations and experience for numeric years. Put role or project "
             "meaning into semanticRequirements. Put requirements outside the schema into "
             "unsupportedRequirements. Never output Cypher, database labels, relationship names, "
             "property names, index names, candidate scores, or query instructions."

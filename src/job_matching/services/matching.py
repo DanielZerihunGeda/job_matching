@@ -25,6 +25,7 @@ from job_matching.schemas.matching import (
     CandidateMatchResponse,
     PlanSignal,
     SearchPlan,
+    SemanticQuery,
     SignalScore,
     TextRequirement,
 )
@@ -49,7 +50,7 @@ class SearchRepository(Protocol):
         self, candidate_ids: list[str]
     ) -> list[CandidateFacts]: ...
     async def semantic_scores(
-        self, query, embedding, candidate_ids, **kwargs
+        self,query:SemanticQuery,embedding:list[float],candidate_ids:list[str],*,embedding_model:str,embedding_dimensions:int,exact:bool,ann_top_k:int,result_limit:int
     ) -> dict[str, float]: ...
     async def ensure_vector_indexes(self, dimensions: int) -> None: ...
 
@@ -445,13 +446,12 @@ class CandidateMatchingService:
             key_name = "key" if kind == "certification" else "issuerKey"
             score = max((1.0 if item.get(key_name) == signal.canonical_key else 0.0 for item in facts.certifications), default=0)
             method = "canonical_key"
-        elif kind in {"country", "region", "city", "location"}:
+        elif kind in {"country", "city", "location"}:
             present = bool(facts.locations)
             components = signal.canonical_components
             def location_match(item):
                 requested = {
                     "cityKey": signal.canonical_key if kind == "city" else components.city_key if components else None,
-                    "regionKey": signal.canonical_key if kind == "region" else components.region_key if components else None,
                     "countryKey": signal.canonical_key if kind == "country" else components.country_key if components else None,
                 }
                 return all(value is None or item.get(key) == value for key, value in requested.items())
@@ -463,7 +463,7 @@ class CandidateMatchingService:
             method = "canonical_or_levenshtein"
         elif kind == "employment_type":
             present = bool(facts.roles)
-            score = max((1.0 if item.get("employmentTypeKey") == signal.canonical_key else 0.0 for item in facts.roles), default=0)
+            score = max((1.0 if any("employment:"+value==signal.canonical_key for value in item.get("engagementTypes",[])) else 0.0 for item in facts.roles), default=0)
             method = "canonical_key"
         elif kind == "industry":
             present = bool(facts.industries)

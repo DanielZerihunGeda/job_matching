@@ -10,11 +10,12 @@ from typing import Any, Protocol
 from uuid import UUID
 
 import httpx
-from pydantic import ValidationError
 
 from job_matching.core.config import LLMSettings
 from job_matching.domain import ErrorCode, IngestionError
-from job_matching.schemas import LLMProfile, ParsedProfile
+from job_matching.schemas import ParsedProfile
+from job_matching.schemas.extraction import CVExtraction, to_parsed_profile
+from job_matching.services.cv_validation import CVValidator, envelope_errors
 from job_matching.tracing import (
     DocumentText,
     Stage,
@@ -66,6 +67,7 @@ class ParsedResult:
     input_tokens: int | None
     output_tokens: int | None
     validation_retries: int
+    validation_warnings: tuple[str, ...] = ()
 
 
 class StructuredResumeLLM(Protocol):
@@ -93,34 +95,13 @@ class HTTPStructuredResumeLLM:
         validation_categories: tuple[str, ...],
     ) -> LLMResult:
         system_prompt = (
-            "Extract only facts present in the trusted visible resume text. "
-            "Return JSON matching the schema and set schema_version exactly to "
-            f"{self.settings.schema_version}. Do not infer identity. Use stable, "
-            "unique local_id values. Every relationship reference must equal a "
-            "local_id in its corresponding entity array. Do not emit duplicate "
-            "entities or relationship tuples. Keep chronological date ranges "
-            "valid, omit a current role's to_date, and use empty arrays when the "
-            "resume does not support an entity or relationship."
-            " For every extracted canonical domain value return canonicalName, the exact "
-            "observedValue from the resume, and extractionConfidence."
-            " CRITICAL: You MUST populate ALL link tables with actual data from the resume: "
-            "1. role_skills: For EACH role, list the skills used in that role (role_ref + skill_ref, is_primary=true). "
-            "2. project_skills: For EACH project, list the skills used in that project (project_ref + skill_ref, is_primary=true). "
-            "3. candidate_locations: For EACH location entity, add a candidate_location entry (location_ref). "
-            "4. candidate_languages: For EACH language entity, add a candidate_language entry. "
-            "5. candidate_certifications: For EACH certification entity, add a candidate_certification entry. "
-            "6. candidate_skills: For EACH skill entity, add a candidate_skill entry. "
-            "7. candidate_roles: For EACH role entity, add a candidate_role entry. "
-            "8. role_organizations: For EACH role, add its organization. "
-            'Example role_skills: [{"role_ref": "role-1", "skill_ref": "skill-1", "is_primary": true}, ...] '
-            'Example project_skills: [{"project_ref": "proj-1", "skill_ref": "skill-1", "is_primary": true}, ...] '
-            'Example candidate_locations: [{"location_ref": "loc-1"}, {"location_ref": "loc-2"}, ...] '
-            "The skills section lists 25 skills across LANGUAGE, FRAMEWORK, TOOL, DOMAIN, SOFT categories — "
-            "extract ALL 25. The locations section lists 3 locations — extract ALL 3."
+            "Extract what the trusted CV text states. Skills may also be inferred "
+            "when the work described clearly implies them. Use standard names, follow "
+            f"each field's description and set schema_version to {self.settings.schema_version}."
         )
         if validation_categories:
             system_prompt += (
-                " Correct the previous output for these validation categories: "
+                " Correct the previous output using this feedback: "
                 + ", ".join(validation_categories)
                 + "."
             )
@@ -281,31 +262,37 @@ class ResumeParsingService:
                 )
                 call.counts(validationAttempt=attempt + 1)
                 last_result = await self.provider.parse(
-                    trusted_text, LLMProfile.model_json_schema(), categories
+                    trusted_text, CVExtraction.model_json_schema(), categories
                 )
-                try:
-                    llm_profile = LLMProfile.model_validate(last_result.payload)
-                    if llm_profile.schema_version != self.settings.schema_version:
-                        categories = ("schema_version_mismatch",)
-                    else:
-                        profile = ParsedProfile.from_llm(
-                            llm_profile,
-                            candidate_id=candidate_id,
-                            telegram_id=telegram_id,
-                            document_id=document_id,
-                        )
-                        register_name(profile.candidate.full_name)
-                        record_generation(call, last_result)
-                        call.output(profile)
-                        return ParsedResult(
-                            profile,
-                            last_result.provider_request_id,
-                            last_result.input_tokens,
-                            last_result.output_tokens,
-                            attempt,
-                        )
-                except (ValidationError, ValueError) as exc:
-                    categories = self._safe_categories(exc)
+                categories = envelope_errors(
+                    last_result.payload, self.settings.schema_version
+                )
+                if not categories:
+                    validator = CVValidator()
+                    extraction = validator.validate(last_result.payload)
+                    profile = to_parsed_profile(
+                        extraction,
+                        candidate_id=candidate_id,
+                        telegram_id=telegram_id,
+                        document_id=document_id,
+                    )
+                    register_name(extraction.candidate.full_name)
+                    record_generation(call, last_result)
+                    call.counts(droppedItems=validator.dropped)
+                    call.metadata(validation_warnings=validator.warnings)
+                    call.outcome(
+                        "success_with_warnings" if validator.warnings else "success"
+                    )
+                    call.output(profile)
+                    return ParsedResult(
+                        profile,
+                        last_result.provider_request_id,
+                        last_result.input_tokens,
+                        last_result.output_tokens,
+                        attempt,
+                        tuple(validator.warnings),
+                    )
+                call.counts(droppedItems=0)
                 # Even a rejected profile can repeat a known name in free text.
                 match last_result.payload:
                     case {"candidate": {"full_name": str(name)}}:
@@ -314,28 +301,6 @@ class ResumeParsingService:
         raise IngestionError(
             ErrorCode.LLM_INVALID_OUTPUT, False, ",".join(categories)[:512]
         )
-
-    @staticmethod
-    def _safe_categories(exc: ValidationError | ValueError) -> tuple[str, ...]:
-        if isinstance(exc, ValidationError):
-            categories: set[str] = set()
-            for item in exc.errors(include_input=False):
-                error_type = str(item["type"])[:64]
-                location = "_".join(str(part) for part in item.get("loc", ())[:2])
-                category = f"{location}_{error_type}" if location else error_type
-                categories.add(category[:128])
-                message = str(item.get("msg", "")).lower()
-                for marker in (
-                    "dangling",
-                    "duplicate",
-                    "precedes",
-                    "current employment",
-                    "at least one value",
-                ):
-                    if marker in message:
-                        categories.add(marker.replace(" ", "_")[:128])
-            return tuple(sorted(categories))
-        return ("value_error",)
 
 
 __all__ = [

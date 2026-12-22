@@ -20,7 +20,9 @@ def test_levenshtein_threshold_below_equal_and_above() -> None:
     assert levenshtein_similarity("abcd", "abcx") == 0.75
     assert levenshtein_similarity("abcd", "abcd") == 1.0
     assert (
-        choose_fuzzy("abcd", [ResolutionCandidate("equal", "abcx")]).entity_id
+        choose_fuzzy(
+            "abcd", [ResolutionCandidate("equal", "abcx")], threshold=0.75
+        ).entity_id
         == "equal"
     )
     assert (
@@ -28,7 +30,7 @@ def test_levenshtein_threshold_below_equal_and_above() -> None:
     )
 
 
-def test_equal_fuzzy_scores_tie_break_by_normalized_value_then_stable_id() -> None:
+def test_equal_fuzzy_scores_tie_break_by_stable_id() -> None:
     decision = choose_fuzzy(
         "abc",
         [ResolutionCandidate("z", "abd"), ResolutionCandidate("a", "abd")],
@@ -56,10 +58,10 @@ def test_every_merge_target_has_constraint_and_projection_has_all_relationships(
         assert f"{{{key}:" in PROJECTION_QUERY
     for relationship in [
         "HAS_EXPERIENCE_IN",
-        "HAS_EXPERIENCE_AT",
+        "AT",
         "HAS_SKILL",
         "USED_SKILL",
-        "HAS_PROJECT_EXP",
+        "HAS_PROJECT",
         "SPEAKS",
         "LOCATED_IN",
         "CERTIFIED_IN",
@@ -93,3 +95,44 @@ def test_projection_plan_guard_supports_driver_v6_mapping_shape() -> None:
         "ProduceResults@neo4j",
         "NodeIndexSeek@neo4j",
     }
+
+
+def test_identity_keys_and_conventional_aliases():
+    from job_matching.core.config import Neo4jSettings
+    from job_matching.services.aliases import get_default_alias_resolver
+    from job_matching.services.normalization import (
+        accept_alias,
+        best_match,
+        organization_key,
+        role_title_key,
+    )
+
+    assert role_title_key("Sr. ML Engineer") == ("ml engineer", "senior")
+    assert role_title_key("Software Eng II") == ("software engineer", "mid")
+    assert role_title_key("Engineering Mgr") == ("engineering manager", None)
+    assert organization_key("Avenir Technology PLC (ChipChip)") == (
+        "avenir technology",
+        ["ChipChip"],
+    )
+    assert organization_key("Ease Engineering P.L.C.")[0] == "ease engineering"
+    assert best_match("k8s", [("a", "Kubernetes", ["k8s"])]) == ("a", 1)
+    assert best_match("Vue", [("b", "Vuex", [])]) == (None, 0.75)
+    assert accept_alias("JavaScript", "js") and not accept_alias(
+        "JavaScript", "Javascript"
+    )
+    for domain in get_default_alias_resolver().catalog.domains.values():
+        for entry in domain.entries:
+            assert all(accept_alias(entry.display, alias) for alias in entry.aliases)
+    assert (
+        len(
+            {
+                Neo4jSettings(**kw).normalizer_version
+                for kw in (
+                    {},
+                    {"levenshtein_threshold": 0.89},
+                    {"project_cosine_threshold": 0.95},
+                )
+            }
+        )
+        == 3
+    )

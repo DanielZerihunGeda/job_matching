@@ -19,10 +19,10 @@ from job_matching.repositories import (
     ValidatedDocument,
 )
 from job_matching.repositories.processing import PostgresProcessingRepository
-from job_matching.schemas import LLMProfile, ParsedProfile
+from job_matching.schemas import ParsedProfile, ProfileFacts
 from job_matching.services.extraction import ExtractionResult
 from job_matching.services.parsing import ParsedResult
-from tests.test_profile_schema import minimal_payload
+from tests.test_profile_schema import minimal_payload, nested_cv
 
 DSN = os.getenv("TEST_POSTGRES_DSN")
 pytestmark = pytest.mark.skipif(not DSN, reason="TEST_POSTGRES_DSN is not configured")
@@ -208,8 +208,20 @@ async def test_parsed_snapshot_stores_role_and_project_embeddings_atomically(
         ExtractionResult("Synthetic resume", "test", "1", 1),
     )
     parsing_claim = (await jobs.claim_jobs("worker-a", 1, 120))[0]
-    profile = ParsedProfile.from_llm(
-        LLMProfile.model_validate(minimal_payload()),
+    payload = minimal_payload()
+    payload["candidate_roles"].append(
+        {
+            "role_ref": "role-1",
+            "from_date": "2020-03-01",
+            "seniority": "senior",
+            "engagement_type": "contract",
+        }
+    )
+    payload["role_projects"] = [{"role_ref": "role-1", "project_ref": "project-1"}]
+    payload["skills"][0]["aliases"] = ["py"]
+    payload["candidate_skills"][0]["evidence"] = "inferred"
+    profile = ParsedProfile.from_facts(
+        ProfileFacts.model_validate(payload),
         candidate_id=parsing_claim.candidate_id,
         telegram_id=parsing_claim.telegram_id,
         document_id=parsing_claim.document_id,
@@ -233,13 +245,38 @@ async def test_parsed_snapshot_stores_role_and_project_embeddings_atomically(
 
     snapshot_id = await processing.save_parsed(
         parsing_claim,
-        ParsedResult(profile, "safe-provider-id", 10, 20, 0),
-        prompt_version="resume-parse-v1",
+        ParsedResult(profile, "safe-provider-id", 10, 20, 0, ("location: invalid",)),
+        prompt_version="resume-parse-v2",
         model_id="structured-model",
-        projection_version="candidate-profile-v1",
+        projection_version="candidate-profile-v2",
     )
 
     assert snapshot_id is not None
+    assert await processing.load_snapshot(snapshot_id) == profile
+    assert (
+        await postgres.pool.fetchval(
+            "SELECT envelope->'validation_warnings'->>0 FROM candidate_ingestion.parsed_snapshots"
+        )
+        == "location: invalid"
+    )
+    assert (
+        await postgres.pool.fetchval(
+            "SELECT count(*) FROM candidate_ingestion.candidate_role"
+        )
+        == 2
+    )
+    assert (
+        await postgres.pool.fetchval(
+            "SELECT count(*) FROM candidate_ingestion.role_project"
+        )
+        == 1
+    )
+    for statement in (
+        "UPDATE candidate_ingestion.candidate_role SET seniority='bogus'",
+        "UPDATE candidate_ingestion.candidate_role SET engagement_type='bogus'",
+    ):
+        with pytest.raises(asyncpg.CheckViolationError):
+            await postgres.pool.execute(statement)
     role = await postgres.pool.fetchrow(
         "SELECT embedding,embedding_model,embedding_dimension FROM candidate_ingestion.roles WHERE snapshot_id=$1",
         snapshot_id,
@@ -297,7 +334,8 @@ async def test_traceparent_connects_request_retries_and_projection(
     config.llm.endpoint = "https://provider.test/chat"
     jobs = PostgresIngestionRepository(postgres.pool)
     processing = PostgresProcessingRepository(postgres.pool, embedding_dimensions=2)
-    payload = minimal_payload()
+    payload = nested_cv()
+    payload["location"] = {"city": "Remote", "country": "UTC+3"}
     payload["roles"][0]["description"] = "Synthetic Person led the team"
     invalid = {
         "candidate": {
@@ -397,6 +435,15 @@ async def test_traceparent_connects_request_retries_and_projection(
     assert len(generations) == 3
     assert generations[1]["outcome"] == "invalid"
     assert generations[2]["gen_ai.usage.input_tokens"] == 100
+    assert generations[2]["outcome"] == "success_with_warnings"
+    assert generations[2]["droppedItems"] == 1
+    if capture:
+        assert (
+            "location"
+            in generations[2]["langfuse.observation.metadata.validation_warnings"]
+        )
+        assert "periods" in generations[2]["langfuse.observation.metadata.raw_response"]
+        assert "candidate_roles" in generations[2]["langfuse.observation.output"]
     assert by_name["embedding.enrich_profile"]["gen_ai.usage.input_tokens"] == 7
     assert by_name["postgresql.save_parsed"]["roles"] == 1
     assert all(
@@ -519,3 +566,68 @@ async def test_legacy_and_unsampled_jobs(postgres, parent):
             accepted.job_id
         )
         assert attempt.attributes["outcome"] == "failed"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("terminal", [True, False])
+async def test_concurrent_claims_serialize_candidates_across_lease_expiry(
+    postgres, terminal
+):
+    from dataclasses import replace
+
+    jobs = PostgresIngestionRepository(postgres.pool)
+    processing = PostgresProcessingRepository(postgres.pool)
+    snapshots = []
+    for index, telegram in enumerate([111, 111, 222]):
+        await jobs.accept(
+            replace(
+                command(),
+                telegram_id=telegram,
+                source_message_id=str(index),
+                idempotency_key=str(index),
+            )
+        )
+        (claim,) = await jobs.claim_jobs("parser", 1, 60)
+        assert await processing.save_extraction(
+            claim, ExtractionResult("Synthetic", "test", "1", 1)
+        )
+        (claim,) = await jobs.claim_jobs("parser", 1, 60)
+        profile = ParsedProfile.from_facts(
+            ProfileFacts.model_validate(minimal_payload()),
+            candidate_id=claim.candidate_id,
+            document_id=claim.document_id,
+            telegram_id=telegram,
+        )
+        snapshots.append(
+            await processing.save_parsed(
+                claim,
+                ParsedResult(profile, None, None, None, 0),
+                prompt_version="v2",
+                model_id="test",
+                projection_version="v2",
+            )
+        )
+    batches = await asyncio.gather(
+        *(processing.claim_outbox(owner, 1, 60) for owner in ("a", "b"))
+    )
+    claims = {batch[0].snapshot_id: batch[0] for batch in batches}
+    assert set(claims) == {snapshots[0], snapshots[2]}
+    assert await processing.claim_outbox("c", 2, 60) == []
+    await postgres.pool.execute(
+        "UPDATE candidate_ingestion.graph_outbox SET lease_expires_at=clock_timestamp() WHERE snapshot_id=$1",
+        snapshots[0],
+    )
+    (old,) = await processing.claim_outbox("d", 2, 60)
+    assert old.snapshot_id == snapshots[0] and old.skipped_for_ordering == 1
+    if terminal:
+        assert await processing.retry_outbox(
+            old,
+            error_code="GRAPH_DATA_INVALID",
+            retryable=False,
+            delay_seconds=0,
+            diagnostic="invalid",
+        )
+    else:
+        assert await processing.complete_outbox(old)
+    (new,) = await processing.claim_outbox("e", 2, 60)
+    assert new.snapshot_id == snapshots[1] and new.older_projected == int(not terminal)

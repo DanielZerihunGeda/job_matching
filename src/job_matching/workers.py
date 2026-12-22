@@ -105,6 +105,7 @@ class ParsingWorker:
                     "parsing-worker",
                     claim.attempt_number,
                 ) as attempt:
+                    attempt.input({"jobId":str(claim.job_id),"stage":claim.stage})
                     await self._handle(claim, attempt)
 
         await asyncio.gather(*(bounded(claim) for claim in claims))
@@ -207,6 +208,7 @@ class ParsingWorker:
                     )
                     phase = "persistence"
                     with stage("postgresql.save_parsed") as persistence:
+                        persistence.input(enriched.profile)
                         persistence.counts(
                             **{
                                 key: len(value)
@@ -423,6 +425,9 @@ class GraphProjectorWorker:
             "commitId": self.settings.observability.commit_id,
         }
         try:
+            attempt.input({"snapshotId":str(claim.snapshot_id)})
+            attempt.metadata(snapshotId=str(claim.snapshot_id))
+            attempt.counts(olderProjected=claim.older_projected,skippedForOrdering=claim.skipped_for_ordering)
             profile = await self.processing.load_snapshot(claim.snapshot_id)
             register_name(profile.candidate.full_name)
             set_trace(projection_version=claim.projection_version)

@@ -87,6 +87,15 @@ The platform provides two core capabilities that work together:
 - **Structured LLM parsing** with bounded retries and schema validation
 - **Durable PostgreSQL queue** with lease-based processing and exponential backoff
 
+### Candidate profile v2 operations
+
+Stop ingestion and projection workers before cutover. Verify the PostgreSQL and Neo4j settings and back up any data you need to retain. The commands below use the application's environment and require a dedicated Neo4j database.
+
+- For the **one-time v1 reset**, `uv run python -m scripts.candidate_graph wipe --confirm` deletes all candidate ingestion records, including documents and snapshots, and every node and relationship in Neo4j. It preserves the migration ledger and applies the graph schema. Run before the application applies migration 0003. The two stores cannot be reset atomically.
+- For a **graph rebuild**, keep PostgreSQL intact. Point Neo4j at an empty database and run `uv run python -m scripts.candidate_graph replay`. Snapshots are projected oldest first. Repeating the command resumes after committed snapshots. Start with an empty graph again when changing the alias catalog, normalizer or thresholds.
+
+The default similarity thresholds are `NEO4J_LEVENSHTEIN_THRESHOLD=0.85` for names and `NEO4J_PROJECT_COSINE_THRESHOLD=0.886` for projects. Both are recorded in the normalizer version. See [ADR 0004](docs/adr/0004-candidate-graph-identity-and-merge-rules.md) for identity and merge rules.
+
 ### Rich Candidate Profiles
 - **Comprehensive extraction**: skills, roles, projects, certifications, languages, locations
 - **Relationship preservation**: role↔skill, project↔skill, role↔organization linkage
@@ -304,7 +313,7 @@ src/job_matching/
 
 ## Alias Catalog Enrichment (Offline LLM-Assisted)
 
-The alias catalog (`src/job_matching/resources/alias_catalog.v1.json`) is the authoritative source for canonical entity resolution across all domains (skills, certifications, locations, languages, etc.). While the catalog is hand-curated, we provide an **offline enrichment pipeline** to help propose new aliases using an LLM — without ever changing the runtime resolution behavior.
+The alias catalog (`src/job_matching/resources/alias_catalog.v2.json`) is the authoritative source for canonical entity resolution across all domains (skills, certifications, locations, languages, etc.). While the catalog is hand-curated, we provide an **offline enrichment pipeline** to help propose new aliases using an LLM — without ever changing the runtime resolution behavior.
 
 ### Key Principles
 
@@ -320,7 +329,7 @@ The alias catalog (`src/job_matching/resources/alias_catalog.v1.json`) is the au
 │                    ALIAS ENRICHMENT PIPELINE (OFFLINE)                      │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│  alias_catalog.v1.json ──▶ LLM Candidate Generation ──▶ Validation Gate    │
+│  alias_catalog.v2.json ──▶ LLM Candidate Generation ──▶ Validation Gate    │
 │                              (per entity, batched)    (domain-scoped)       │
 │                                  │                        │                │
 │                                  ▼                        ▼                │
@@ -331,7 +340,7 @@ The alias catalog (`src/job_matching/resources/alias_catalog.v1.json`) is the au
 │                                    Human Review (diff)                   │
 │                                             │                            │
 │                                             ▼                            │
-│                                    alias_catalog.v2.json                 │
+│                                    alias_catalog.v3.json                 │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -349,15 +358,15 @@ uv run python -m job_matching.services.alias_enrichment.enrichment_job --all-dom
 uv run python -m job_matching.services.alias_enrichment.enrichment_job --domain certification --limit 5 --output candidates.json --format json
 
 # After human review, apply approved report to create new catalog version
-uv run python -m job_matching.services.alias_enrichment.enrichment_job --apply-report report.json --output-catalog src/job_matching/resources/alias_catalog.v2.json
+uv run python -m job_matching.services.alias_enrichment.enrichment_job --apply-report report.json --output-catalog src/job_matching/resources/alias_catalog.v3.json
 ```
 
 ### CLI Options
 
 | Option | Description |
 |--------|-------------|
-| `--catalog PATH` | Path to input catalog (default: `src/job_matching/resources/alias_catalog.v1.json`) |
-| `--domain DOMAIN` | Single domain to process (skill, certification, city, language, country, region, role_title, industry, employment_type, proficiency, organization, certification_issuer) |
+| `--catalog PATH` | Path to input catalog (default: `src/job_matching/resources/alias_catalog.v2.json`) |
+| `--domain DOMAIN` | Single domain to process (skill, certification, city, language, country, role_title, industry, employment_type, proficiency, organization, certification_issuer) |
 | `--all-domains` | Process all domains |
 | `--limit N` | Limit entities per domain (for testing) |
 | `--dry-run` | Default: no catalog changes, just produce report |
@@ -399,8 +408,8 @@ Cross-domain collisions are **not checked** — `skill:python` and `city:python`
 **JSON** (machine-readable):
 ```json
 {
-  "catalog_version": "candidate-aliases-v1",
-  "normalizer_version": "candidate-normalizer-v1",
+  "catalog_version": "candidate-aliases-v2",
+  "normalizer_version": "candidate-normalizer-v2-0.85-0.886",
   "domain_reports": {
     "skill": {
       "entity_reports": [
@@ -424,7 +433,7 @@ Cross-domain collisions are **not checked** — `skill:python` and `city:python`
 
 ### Versioning & Deployment
 
-- On approval, the tool produces `alias_catalog.v2.json` (or next version) — **never mutates in place**
+- On approval, the tool produces `alias_catalog.v3.json` (or next version) — **never mutates in place**
 - Version increment follows the `v{N}` suffix pattern in `catalogVersion`
 - Compatible with `normalizerVersion` gating so in-flight graph state isn't affected by the new catalog version
 - Deploy by replacing the catalog file and restarting workers (or hot-reload if implemented)

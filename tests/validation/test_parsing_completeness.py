@@ -1,6 +1,6 @@
 """Parsing completeness harness for the kitchen-sink fixture.
 
-This test exercises every entity and relationship in LLMProfile / ParsedProfile
+This test exercises every entity and relationship in CVExtraction / ParsedProfile
 to surface silent extraction/parsing gaps. It uses a fake LLM provider that
 returns the exact expected ParsedProfile, then asserts that every entity array
 and link-table matches the expected counts and sets.
@@ -11,8 +11,6 @@ Run from repository root with:
 
 from __future__ import annotations
 
-import json
-import re
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -29,15 +27,23 @@ from generate import (  # noqa: E402
     EXPECTED_ROLE_ORGS,
     EXPECTED_ROLE_SKILLS,
     generate_comprehensive_kitchen_sink,
+    kitchen_sink_extraction,
 )
 
 from job_matching.core.config import LLMSettings  # noqa: E402
-from job_matching.schemas import LLMProfile, ParsedProfile  # noqa: E402
+from job_matching.schemas import ParsedProfile  # noqa: E402
+from job_matching.schemas.extraction import (  # noqa: E402
+    CVExtraction,
+    to_parsed_profile,
+)
+from job_matching.services.extraction import (  # noqa: E402
+    ExtractionSettings,
+    extractor_for,
+)
 from job_matching.services.parsing import (  # noqa: E402
     LLMResult,
     ResumeParsingService,
 )
-from job_matching.services.extraction import extractor_for, ExtractionSettings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PDF_PATH = ROOT / "fixtures" / "candidate_ingestion" / "valid" / "kitchen-sink.pdf"
@@ -50,7 +56,7 @@ def kitchen_sink_fixture():
         generate_comprehensive_kitchen_sink()
     return {
         "pdf_path": PDF_PATH,
-        "expected_profile": generate_comprehensive_kitchen_sink()["profile"],
+        "expected_profile": kitchen_sink_extraction(),
     }
 
 
@@ -104,7 +110,7 @@ async def test_parsing_completeness(parsing_service, kitchen_sink_fixture):
     assert len(parsed.projects) == EXPECTED_COUNTS["projects"] == 6
     assert len(parsed.skills) == EXPECTED_COUNTS["skills"] == 25
     assert len(parsed.languages) == EXPECTED_COUNTS["languages"] == 2
-    assert len(parsed.locations) == EXPECTED_COUNTS["locations"] == 3
+    assert len(parsed.locations) == EXPECTED_COUNTS["locations"] == 1
     assert len(parsed.certifications) == EXPECTED_COUNTS["certifications"] == 4
 
     # 3. Link-table counts
@@ -115,7 +121,7 @@ async def test_parsing_completeness(parsing_service, kitchen_sink_fixture):
     assert len(parsed.candidate_projects) == EXPECTED_COUNTS["candidate_projects"] == 6
     assert len(parsed.project_skills) == EXPECTED_COUNTS["project_skills"] == 24
     assert len(parsed.candidate_languages) == EXPECTED_COUNTS["candidate_languages"] == 2
-    assert len(parsed.candidate_locations) == EXPECTED_COUNTS["candidate_locations"] == 3
+    assert len(parsed.candidate_locations) == EXPECTED_COUNTS["candidate_locations"] == 1
     assert (
         len(parsed.candidate_certifications)
         == EXPECTED_COUNTS["candidate_certifications"]
@@ -139,13 +145,13 @@ async def test_parsing_completeness(parsing_service, kitchen_sink_fixture):
     assert provider.feedback[0] == ()
 
     # 6. Canonical vocab coverage — all 10 controlled vocab items present
-    canonical_names = {s.canonical_name for s in parsed.skills}
+    canonical_names = {s.name for s in parsed.skills}
     assert set(CONTROLLED_VOCAB).issubset(canonical_names), f"Missing controlled vocab: {set(CONTROLLED_VOCAB) - canonical_names}"
     # Every skill must have a canonical name (not necessarily from controlled vocab)
-    assert all(s.canonical_name for s in parsed.skills)
+    assert all(s.name for s in parsed.skills)
 
-    # 7. Confidence scores in [0.5, 1.0]
-    assert all(0.5 <= s.extraction_confidence <= 1.0 for s in parsed.skills)
+    # 7. Evidence is retained on every candidate skill.
+    assert all(link.evidence=="stated" for link in parsed.candidate_skills)
 
     # 8. No dangling references (validated by schema already, sanity-check subset)
     role_ids = {r.local_id for r in parsed.roles}
@@ -167,14 +173,14 @@ async def test_parsing_completeness(parsing_service, kitchen_sink_fixture):
 
 @pytest.mark.asyncio
 async def test_parsing_completeness_from_llm_profile(parsing_service, kitchen_sink_fixture):
-    """Validate the expected fixture payload itself is a valid LLMProfile (catches generator bugs)."""
+    """Validate the expected fixture payload itself is a valid CVExtraction (catches generator bugs)."""
     settings = LLMSettings()
     payload = kitchen_sink_fixture["expected_profile"]
     # Should not raise
-    llm_profile = LLMProfile.model_validate(payload)
+    llm_profile = CVExtraction.model_validate(payload)
     assert llm_profile.schema_version == settings.schema_version
-    # Re-validate via ParsedProfile.from_llm path used by the service
-    parsed = ParsedProfile.from_llm(
+    # Re-validate via to_parsed_profile path used by the service
+    parsed = to_parsed_profile(
         llm_profile,
         candidate_id=uuid4(),
         telegram_id=999000001,

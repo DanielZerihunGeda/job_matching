@@ -22,7 +22,6 @@ AliasDomain = Literal[
     "certification_issuer",
     "language",
     "country",
-    "region",
     "city",
     "role_title",
     "industry",
@@ -192,6 +191,13 @@ class AliasResolver:
             self._by_canonical[domain] = canonical
             self._by_alias[domain] = aliases
 
+    def exact_entry(self,domain:AliasDomain,value:str,context:dict[str,str]|None=None) -> AliasEntry|None:
+        """Resolve only conventional names here. Score spelling differences against graph nodes."""
+        key = normalize_text(value)
+        entries = self._by_canonical[domain].get(key) or self._by_alias[domain].get(key,[])
+        matches = self._compatible(domain,entries,context)
+        return matches[0] if len(matches)==1 else None
+
     def resolve(
         self,
         domain: AliasDomain,
@@ -219,7 +225,7 @@ class AliasResolver:
         scored = sorted(
             (
                 (levenshtein_similarity(normalized, alias), entry.key, entry)
-                for alias, entries in self._by_alias[domain].items()
+                for mapping in (self._by_alias[domain],self._by_canonical[domain]) for alias, entries in mapping.items()
                 for entry in self._compatible(domain, entries, context)
             ),
             key=lambda item: (-item[0], item[1]),
@@ -237,7 +243,7 @@ class AliasResolver:
 
     @staticmethod
     def _compatible(domain: str, entries: list[AliasEntry], context: dict[str, str] | None) -> list[AliasEntry]:
-        if domain not in {"city", "region", "organization"} or not context:
+        if domain not in {"city", "organization"} or not context:
             return entries
         result = []
         for entry in entries:
@@ -273,7 +279,7 @@ class AliasResolver:
 
 @lru_cache(maxsize=1)
 def get_default_alias_resolver() -> AliasResolver:
-    resource = files("job_matching.resources").joinpath("alias_catalog.v1.json")
+    resource = files("job_matching.resources").joinpath("alias_catalog.v2.json")
     return AliasResolver(AliasCatalog.load(resource))
 
 

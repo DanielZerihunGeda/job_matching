@@ -65,7 +65,6 @@ def text_requirement(kind: str, value: str, strength: str = "preferred") -> dict
         "rawValue": value,
         "sourceText": f"requires {kind}",
         "strength": strength,
-        "extractionConfidence": 0.9,
         "requestedWeight": None,
     }
 
@@ -117,8 +116,7 @@ def test_default_catalog_resolves_representative_aliases_for_every_populated_dom
         "certification": ("AWS SAA", "AWS Certified Solutions Architect - Associate (SAA-C03)"),
         "certification_issuer": ("AWS", "Amazon Web Services"),
         "language": ("አማርኛ", "Amharic"),
-        "country": ("United States of America", "US"),
-        "region": ("Finfinne", "Addis Ababa"),
+        "country": ("United States of America", "United States"),
         "city": ("Addis", "Addis Ababa"),
         "role_title": ("SWE", "Software Engineer"),
         "industry": ("fintech", "Financial Services"),
@@ -132,11 +130,11 @@ def test_default_catalog_resolves_representative_aliases_for_every_populated_dom
         assert result.original_value == value
     assert resolver.resolve("language", "eng").method == "authoritative_code"
     assert resolver.resolve("skill", "JavaScript").method == "canonical"
-    assert len({item.fuzzy_threshold for item in resolver.catalog.domains.values()}) > 1
+    assert {item.fuzzy_threshold for item in resolver.catalog.domains.values()} == {0.85}
 
 
 def test_catalog_rejects_undeclared_duplicate_alias_and_accepts_explicit_ambiguity() -> None:
-    path = __import__("importlib.resources").resources.files("job_matching.resources").joinpath("alias_catalog.v1.json")
+    path = __import__("importlib.resources").resources.files("job_matching.resources").joinpath("alias_catalog.v2.json")
     payload = json.loads(path.read_text(encoding="utf-8"))
     duplicate = {"key": "skill:javascript-alt", "display": "ECMAScript", "aliases": ["js"], "codes": []}
     payload["domains"]["skill"]["entries"].append(duplicate)
@@ -152,7 +150,7 @@ def test_component_context_and_certification_version_are_preserved() -> None:
     city = resolver.resolve("city", "Finfinne", context={"countryCode": "ET"})
     current = resolver.resolve("certification", "SAA-C03")
     previous = resolver.resolve("certification", "SAA-C02")
-    assert city.metadata == {"entityType": "city", "countryCode": "ET", "regionKey": "region:ET:AA"}
+    assert city.metadata == {"entityType": "city", "countryCode": "ET"}
     assert current.canonical_key != previous.canonical_key
     assert current.metadata["issuerKey"] == previous.metadata["issuerKey"] == "issuer:aws"
     assert current.metadata["version"] == "SAA-C03"
@@ -163,12 +161,12 @@ def test_domain_specific_levenshtein_and_non_alias_domains() -> None:
     assert resolver.resolve("skill", "javascrip").method == "levenshtein"
     assert set(resolver.catalog.domains) == {
         "skill", "certification", "certification_issuer", "language", "country",
-        "region", "city", "role_title", "industry", "employment_type",
+        "city", "role_title", "industry", "employment_type",
         "proficiency", "organization",
     }
     for forbidden in ("candidate_name", "email", "phone", "candidate_id", "credential_id", "url"):
         assert forbidden not in resolver.catalog.domains
-    assert resolver.catalog.domains["organization"].entries == []
+    assert resolver.resolve("organization","Upwork").status=="resolved"
 
 
 def test_raw_intent_is_strict_and_bounded() -> None:
@@ -392,7 +390,6 @@ def test_numeric_experience_contract_is_typed_not_unbounded_dict() -> None:
         "rawValue": {"minimumYears": 4, "maximumYears": 8},
         "sourceText": "4-8 years",
         "strength": "preferred",
-        "extractionConfidence": 1,
         "requestedWeight": 1,
     })
     assert requirement.raw_value.minimum_years == 4

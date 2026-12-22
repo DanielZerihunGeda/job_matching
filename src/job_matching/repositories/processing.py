@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -16,10 +15,10 @@ from job_matching.services.extraction import ExtractionResult
 from job_matching.services.normalization import (
     NORMALIZER_VERSION,
     composite,
-    location_composite,
     normalize_iso,
     normalize_text,
     normalize_url,
+    role_title_key,
 )
 from job_matching.services.parsing import ParsedResult
 from job_matching.tracing import current_stage
@@ -52,13 +51,16 @@ class OutboxClaim:
     request_id: str
     trace_id: str
     traceparent: str | None = None
+    older_projected: int = 0
+    skipped_for_ordering: int = 0
 
 
 class PostgresProcessingRepository:
     def __init__(
-        self, pool: asyncpg.Pool, *, embedding_dimensions: int | None = None
+        self, pool: asyncpg.Pool, *, embedding_dimensions: int | None = None, normalizer_version: str = NORMALIZER_VERSION
     ) -> None:
         self.pool = pool
+        self.normalizer_version=normalizer_version
         self.embedding_dimensions = embedding_dimensions
 
     async def load_document(self, claim: ClaimedJob) -> RetainedDocument:
@@ -165,6 +167,12 @@ class PostgresProcessingRepository:
             )
             if not owned:
                 return None
+            # Serialize publication too, so an earlier snapshot cannot commit
+            # after a newer one has already been leased.
+            await connection.execute(
+                "SELECT candidate_id FROM candidate_ingestion.candidate_identities WHERE candidate_id=$1 FOR UPDATE",
+                claim.candidate_id,
+            )
             existing = await connection.fetchval(
                 "SELECT snapshot_id FROM candidate_ingestion.parsed_snapshots WHERE job_id=$1 AND schema_version=$2",
                 claim.job_id,
@@ -188,8 +196,8 @@ class PostgresProcessingRepository:
                 parsed.provider_request_id,
                 parsed.input_tokens,
                 parsed.output_tokens,
-                profile.model_dump_json(),
-                NORMALIZER_VERSION,
+                json.dumps({**profile.model_dump(mode="json"),"validation_warnings":parsed.validation_warnings}),
+                self.normalizer_version,
             )
             candidate = profile.candidate
             await connection.execute(
@@ -249,7 +257,7 @@ class PostgresProcessingRepository:
 
     async def _insert_entities(
         self,
-        connection: asyncpg.Connection[Any],
+        connection: asyncpg.Connection,
         snapshot_id: UUID,
         profile: ParsedProfile,
     ) -> None:
@@ -260,17 +268,17 @@ class PostgresProcessingRepository:
                 item.role_id,
                 item.local_id,
                 item.title,
-                normalize_text(item.title),
+                role_title_key(item.title)[0],
                 item.description,
-                item.employment_type,
                 item.embedding,
                 item.embedding_model,
                 len(item.embedding) if item.embedding else None,
                 order,
+                item.aliases,
             )
         for order, item in enumerate(profile.organizations):
             await connection.execute(
-                "INSERT INTO candidate_ingestion.organizations VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+                "INSERT INTO candidate_ingestion.organizations VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
                 snapshot_id,
                 item.organization_id,
                 item.local_id,
@@ -280,6 +288,7 @@ class PostgresProcessingRepository:
                 item.industry,
                 normalize_url(str(item.website)) if item.website else None,
                 order,
+                item.aliases,
             )
         for order, item in enumerate(profile.projects):
             await connection.execute(
@@ -300,7 +309,7 @@ class PostgresProcessingRepository:
             )
         for order, item in enumerate(profile.skills):
             await connection.execute(
-                "INSERT INTO candidate_ingestion.skills VALUES($1,$2,$3,$4,$5,$6,$7)",
+                "INSERT INTO candidate_ingestion.skills VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
                 snapshot_id,
                 item.skill_id,
                 item.local_id,
@@ -308,10 +317,11 @@ class PostgresProcessingRepository:
                 normalize_text(item.name),
                 item.category,
                 order,
+                item.aliases,
             )
         for order, item in enumerate(profile.languages):
             await connection.execute(
-                "INSERT INTO candidate_ingestion.languages VALUES($1,$2,$3,$4,$5,$6,$7)",
+                "INSERT INTO candidate_ingestion.languages VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
                 snapshot_id,
                 item.language_id,
                 item.local_id,
@@ -319,6 +329,7 @@ class PostgresProcessingRepository:
                 item.name,
                 normalize_text(item.name),
                 order,
+                item.aliases,
             )
         for order, item in enumerate(profile.locations):
             await connection.execute(
@@ -327,14 +338,14 @@ class PostgresProcessingRepository:
                 item.location_id,
                 item.local_id,
                 item.city,
-                item.region,
-                normalize_iso(item.country_code),
-                location_composite(item.city, item.region, item.country_code),
+                composite(item.country,item.city),
                 order,
+                item.country,
+                item.aliases,
             )
         for order, item in enumerate(profile.certifications):
             await connection.execute(
-                "INSERT INTO candidate_ingestion.certifications VALUES($1,$2,$3,$4,$5,$6,$7)",
+                "INSERT INTO candidate_ingestion.certifications VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
                 snapshot_id,
                 item.certification_id,
                 item.local_id,
@@ -342,11 +353,12 @@ class PostgresProcessingRepository:
                 item.issuer,
                 composite(item.name, item.issuer),
                 order,
+                item.aliases,
             )
 
     async def _insert_relationships(
         self,
-        connection: asyncpg.Connection[Any],
+        connection: asyncpg.Connection,
         snapshot_id: UUID,
         profile: ParsedProfile,
     ) -> None:
@@ -360,13 +372,15 @@ class PostgresProcessingRepository:
         cert = {item.local_id: item.certification_id for item in profile.certifications}
         for item in profile.candidate_roles:
             await connection.execute(
-                "INSERT INTO candidate_ingestion.candidate_role VALUES($1,$2,$3,$4,$5,$6)",
+                "INSERT INTO candidate_ingestion.candidate_role VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
                 snapshot_id,
                 candidate_id,
                 role[item.role_ref],
                 item.from_date,
                 item.to_date,
                 item.is_current,
+                item.seniority,
+                item.engagement_type,
             )
         for item in profile.role_organizations:
             await connection.execute(
@@ -377,11 +391,12 @@ class PostgresProcessingRepository:
             )
         for item in profile.candidate_skills:
             await connection.execute(
-                "INSERT INTO candidate_ingestion.candidate_skill VALUES($1,$2,$3,$4)",
+                "INSERT INTO candidate_ingestion.candidate_skill VALUES($1,$2,$3,$4,$5)",
                 snapshot_id,
                 candidate_id,
                 skill[item.skill_ref],
                 item.proficiency,
+                item.evidence,
             )
         for item in profile.role_skills:
             await connection.execute(
@@ -390,6 +405,11 @@ class PostgresProcessingRepository:
                 role[item.role_ref],
                 skill[item.skill_ref],
                 item.is_primary,
+            )
+        for item in profile.role_projects:
+            await connection.execute(
+                "INSERT INTO candidate_ingestion.role_project VALUES($1,$2,$3)",
+                snapshot_id,role[item.role_ref],project[item.project_ref],
             )
         for item in profile.candidate_projects:
             await connection.execute(
@@ -439,9 +459,40 @@ class PostgresProcessingRepository:
     ) -> list[OutboxClaim]:
         async with self.pool.acquire() as connection, connection.transaction():
             rows = await connection.fetch(
-                "WITH eligible AS (SELECT outbox_id FROM candidate_ingestion.graph_outbox WHERE (state IN('PENDING','LEASED') OR (state='FAILED' AND retryable=true)) AND available_at<=clock_timestamp() AND (lease_owner IS NULL OR lease_expires_at<=clock_timestamp()) ORDER BY available_at,created_at FOR UPDATE SKIP LOCKED LIMIT $1),"
-                "claimed AS (UPDATE candidate_ingestion.graph_outbox o SET state='LEASED',lease_owner=$2,lease_heartbeat_at=clock_timestamp(),lease_expires_at=clock_timestamp()+($3*interval '1 second'),lease_version=lease_version+1,attempt_count=attempt_count+1,updated_at=clock_timestamp() FROM eligible WHERE o.outbox_id=eligible.outbox_id RETURNING o.*) "
-                "SELECT c.*,j.request_id,j.trace_id,j.traceparent,j.attempt_count AS job_attempt_count FROM claimed c JOIN candidate_ingestion.jobs j USING(job_id)",
+                """
+                WITH outstanding AS (
+                    SELECT o.outbox_id, s.candidate_id, s.created_at, s.snapshot_id,
+                           row_number() OVER (PARTITION BY s.candidate_id ORDER BY s.created_at,s.snapshot_id) AS position,
+                           bool_or(o.lease_expires_at > now()) OVER (PARTITION BY s.candidate_id) AS busy,
+                           o.available_at <= now() AND (o.lease_owner IS NULL OR o.lease_expires_at <= now()) AS ready
+                    FROM candidate_ingestion.graph_outbox o
+                    JOIN candidate_ingestion.parsed_snapshots s USING(snapshot_id)
+                    WHERE state IN ('PENDING','LEASED') OR (state='FAILED' AND retryable=true)
+                ), eligible AS (
+                    SELECT o.outbox_id, q.candidate_id, q.created_at
+                    FROM outstanding q JOIN candidate_ingestion.graph_outbox o USING(outbox_id)
+                    WHERE q.position=1 AND q.busy IS NOT TRUE AND q.ready
+                      AND (o.lease_owner IS NULL OR o.lease_expires_at <= now())
+                      AND (o.state IN ('PENDING','LEASED') OR (o.state='FAILED' AND o.retryable))
+                      AND o.available_at <= now()
+                    ORDER BY q.created_at,q.snapshot_id
+                    FOR UPDATE OF o SKIP LOCKED LIMIT $1
+                ), claimed AS (
+                    UPDATE candidate_ingestion.graph_outbox o
+                    SET state='LEASED',lease_owner=$2,lease_heartbeat_at=clock_timestamp(),
+                        lease_expires_at=clock_timestamp()+($3*interval '1 second'),
+                        lease_version=lease_version+1,attempt_count=attempt_count+1,updated_at=clock_timestamp()
+                    FROM eligible e WHERE o.outbox_id=e.outbox_id
+                    RETURNING o.*,e.candidate_id,e.created_at AS snapshot_created
+                )
+                SELECT c.*,j.request_id,j.trace_id,j.traceparent,j.attempt_count AS job_attempt_count,
+                    (SELECT count(*) FROM outstanding WHERE ready AND (position>1 OR busy)) AS skipped,
+                    (SELECT count(*) FROM candidate_ingestion.parsed_snapshots s
+                     JOIN candidate_ingestion.graph_outbox done USING(snapshot_id)
+                     WHERE s.candidate_id=c.candidate_id AND done.state='SUCCEEDED'
+                       AND (s.created_at,s.snapshot_id)<(c.snapshot_created,c.snapshot_id)) AS older
+                FROM claimed c JOIN candidate_ingestion.jobs j USING(job_id)
+                """,
                 batch_size,
                 owner,
                 lease_seconds,
@@ -459,6 +510,7 @@ class PostgresProcessingRepository:
                     row["request_id"],
                     row["trace_id"],
                     row["traceparent"],
+                    row["older"],row["skipped"],
                 )
                 for row in rows
             ]
@@ -493,7 +545,7 @@ class PostgresProcessingRepository:
             raise LookupError("parsed snapshot missing")
         if isinstance(envelope, str):
             envelope = json.loads(envelope)
-        return ParsedProfile.model_validate(envelope)
+        return ParsedProfile.model_validate(envelope,extra="ignore")
 
     async def heartbeat_outbox(self, claim: OutboxClaim, lease_seconds: float) -> bool:
         result = await self.pool.execute(

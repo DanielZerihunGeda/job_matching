@@ -13,7 +13,6 @@ TextRequirementType = Literal[
     "certification_issuer",
     "language",
     "country",
-    "region",
     "city",
     "role_title",
     "industry",
@@ -39,7 +38,6 @@ class MatchModel(BaseModel):
 class RequirementFields(MatchModel):
     source_text: str = Field(min_length=1, max_length=1_000)
     strength: RequirementStrength
-    extraction_confidence: float = Field(ge=0, le=1)
     requested_weight: float | None = Field(default=None, gt=0, le=10)
 
 
@@ -62,12 +60,11 @@ class TextRequirement(RequirementFields):
 
 class LocationValue(MatchModel):
     city: str | None = Field(default=None, min_length=1, max_length=256)
-    region: str | None = Field(default=None, min_length=1, max_length=256)
     country: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def require_component(self) -> Self:
-        if not any((self.city, self.region, self.country)):
+        if not any((self.city, self.country)):
             raise ValueError("location requires at least one component")
         return self
 
@@ -123,7 +120,6 @@ class RawSearchIntent(MatchModel):
 
 class CanonicalComponents(MatchModel):
     city_key: str | None = Field(default=None, max_length=160)
-    region_key: str | None = Field(default=None, max_length=160)
     country_key: str | None = Field(default=None, max_length=160)
     minimum_years: float | None = Field(default=None, ge=0, le=80)
     maximum_years: float | None = Field(default=None, ge=0, le=80)

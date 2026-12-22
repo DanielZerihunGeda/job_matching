@@ -35,7 +35,7 @@ runtime:
           expect(res.body.intentSchemaVersion).to.equal("candidate-search-intent-v1");
           expect(res.body.searchPlanVersion).to.equal("candidate-search-plan-v1");
           expect(res.body.aliasCatalogVersion).to.equal("neo4j-domain-aliases-v1");
-          expect(res.body.normalizerVersion).to.equal("candidate-normalizer-v1");
+          expect(res.body.normalizerVersion).to.equal("candidate-normalizer-v2-0.85-0.886");
           expect(res.body.planComplete).to.be.a("boolean");
           expect(res.body.provisional).to.equal(!res.body.planComplete);
           expect(res.body.unresolvedMandatoryRequirements).to.be.an("array");

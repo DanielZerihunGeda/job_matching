@@ -8,7 +8,7 @@ import pytest
 from job_matching.core.config import EmbeddingSettings
 from job_matching.domain import ErrorCode, IngestionError
 from job_matching.repositories.processing import PostgresProcessingRepository
-from job_matching.schemas import LLMProfile, ParsedProfile
+from job_matching.schemas import ParsedProfile, ProfileFacts
 from job_matching.services.embeddings import (
     EmbeddingEnrichmentService,
     OpenAICompatibleEmbeddingProvider,
@@ -20,8 +20,8 @@ from tests.test_profile_schema import minimal_payload
 
 
 def parsed_profile(payload: dict | None = None) -> ParsedProfile:
-    return ParsedProfile.from_llm(
-        LLMProfile.model_validate(payload or minimal_payload()),
+    return ParsedProfile.from_facts(
+        ProfileFacts.model_validate(payload or minimal_payload()),
         candidate_id=uuid4(),
         telegram_id=123,
         document_id=uuid4(),
@@ -32,7 +32,6 @@ def test_role_embedding_text_is_canonical_and_relationship_aware() -> None:
     payload = minimal_payload()
     payload["roles"][0].update(
         title="  Senior\n Engineer  ",
-        employment_type=" Full   time ",
         description="Built\t reliable systems.",
     )
     payload["organizations"] = [
@@ -47,10 +46,8 @@ def test_role_embedding_text_is_canonical_and_relationship_aware() -> None:
     text = role_embedding_text(parsed_profile(payload), "role-1")
 
     assert text == (
-        "title: Senior Engineer\n"
-        "employment_type: Full time\n"
+        "title: engineer\n"
         "description: Built reliable systems.\n"
-        "organizations: alpha labs | Zebra Labs\n"
         "skills: Python"
     )
 
@@ -58,7 +55,7 @@ def test_role_embedding_text_is_canonical_and_relationship_aware() -> None:
 def test_project_embedding_text_omits_empty_fields_and_sorts_skills() -> None:
     payload = minimal_payload()
     payload["projects"][0].update(
-        name=" Graph\n Search ", project_type=None, description="  "
+        name=" Graph\n Search ", project_type="personal", description="  "
     )
     payload["skills"] = [
         {"local_id": "skill-z", "name": "Zig"},

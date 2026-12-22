@@ -4,15 +4,26 @@ from __future__ import annotations
 
 from datetime import date
 from math import isfinite
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 from uuid import UUID, uuid5
 
 from pydantic import (
     AnyHttpUrl,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     model_validator,
+)
+
+from .vocabulary import (
+    Category,
+    Engagement,
+    Evidence,
+    Fluency,
+    Level,
+    ProjectKind,
+    issuer_name,
 )
 
 ShortText = Annotated[str, Field(min_length=1, max_length=256)]
@@ -27,12 +38,8 @@ class ProfileModel(BaseModel):
     )
 
 
-class CanonicalExtraction(ProfileModel):
-    canonical_name: ShortText | None = Field(default=None, alias="canonicalName")
-    observed_value: ShortText | None = Field(default=None, alias="observedValue")
-    extraction_confidence: float | None = Field(
-        default=None, alias="extractionConfidence", ge=0, le=1
-    )
+class Aliased(ProfileModel):
+    aliases: list[ShortText] = Field(default_factory=list)
 
 
 class EmbeddingFields(ProfileModel):
@@ -62,37 +69,32 @@ class Candidate(ProfileModel):
 
 
 class LLMCandidate(ProfileModel):
-    full_name: ShortText
-    email: str | None = Field(default=None, max_length=320)
-    phone: str | None = Field(default=None, max_length=64)
-    headline: str | None = Field(default=None, max_length=512)
-    summary: str | None = Field(default=None, max_length=10_000)
+    full_name: ShortText = Field(description="Full name of the person.")
+    email: str | None = Field(
+        None, max_length=320, description="Contact email address."
+    )
+    phone: str | None = Field(None, max_length=64, description="Contact phone number.")
+    headline: str | None = Field(
+        None, max_length=512, description="Professional headline."
+    )
+    summary: str | None = Field(
+        None, max_length=10000, description="Professional summary."
+    )
 
 
-class Role(EmbeddingFields, CanonicalExtraction):
+class Role(EmbeddingFields, Aliased):
     local_id: LocalId
     role_id: UUID | None = None
     title: ShortText
     description: str | None = Field(default=None, max_length=10_000)
-    employment_type: str | None = Field(default=None, max_length=64)
 
 
-class LLMRole(CanonicalExtraction):
-    local_id: LocalId
-    title: ShortText
-    description: str | None = Field(default=None, max_length=10_000)
-    employment_type: str | None = Field(default=None, max_length=64)
-
-
-class Organization(CanonicalExtraction):
+class Organization(Aliased):
     local_id: LocalId
     organization_id: UUID | None = None
     name: ShortText
     entity_type: str | None = Field(default=None, max_length=64)
     industry: str | None = Field(default=None, max_length=256)
-    industry_canonical_name: str | None = Field(default=None, max_length=256)
-    industry_observed_value: str | None = Field(default=None, max_length=256)
-    industry_extraction_confidence: float | None = Field(default=None, ge=0, le=1)
     website: AnyHttpUrl | None = None
 
 
@@ -100,7 +102,7 @@ class Project(EmbeddingFields):
     local_id: LocalId
     project_id: UUID | None = None
     name: ShortText
-    project_type: str | None = Field(default=None, max_length=64)
+    project_type: ProjectKind = None
     description: str | None = Field(default=None, max_length=10_000)
     start_date: date | None = None
     end_date: date | None = None
@@ -112,29 +114,14 @@ class Project(EmbeddingFields):
         return self
 
 
-class LLMProject(ProfileModel):
-    local_id: LocalId
-    name: ShortText
-    project_type: str | None = Field(default=None, max_length=64)
-    description: str | None = Field(default=None, max_length=10_000)
-    start_date: date | None = None
-    end_date: date | None = None
-
-    @model_validator(mode="after")
-    def validate_dates(self) -> Self:
-        if self.start_date and self.end_date and self.end_date < self.start_date:
-            raise ValueError("project end_date precedes start_date")
-        return self
-
-
-class Skill(CanonicalExtraction):
+class Skill(Aliased):
     local_id: LocalId
     skill_id: UUID | None = None
     name: ShortText
-    category: str | None = Field(default=None, max_length=256)
+    category: Category = None
 
 
-class Language(CanonicalExtraction):
+class Language(Aliased):
     local_id: LocalId
     language_id: UUID | None = None
     iso_code: str | None = Field(
@@ -143,25 +130,18 @@ class Language(CanonicalExtraction):
     name: ShortText
 
 
-class Location(CanonicalExtraction):
+class Location(Aliased):
     local_id: LocalId
     location_id: UUID | None = None
     city: str | None = Field(default=None, max_length=256)
-    region: str | None = Field(default=None, max_length=256)
-    country_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{2,3}$")
-
-    @model_validator(mode="after")
-    def at_least_one_value(self) -> Self:
-        if not any((self.city, self.region, self.country_code)):
-            raise ValueError("location requires at least one value")
-        return self
+    country: ShortText
 
 
-class Certification(CanonicalExtraction):
+class Certification(Aliased):
     local_id: LocalId
     certification_id: UUID | None = None
     name: ShortText
-    issuer: ShortText
+    issuer: Annotated[ShortText | None, BeforeValidator(issuer_name)] = None
 
 
 class CandidateRole(ProfileModel):
@@ -169,6 +149,8 @@ class CandidateRole(ProfileModel):
     from_date: date | None = None
     to_date: date | None = None
     is_current: bool = False
+    engagement_type: Engagement = None
+    seniority: Level = None
 
     @model_validator(mode="after")
     def validate_dates(self) -> Self:
@@ -187,9 +169,12 @@ class RoleOrganization(ProfileModel):
 class CandidateSkill(ProfileModel):
     skill_ref: LocalId
     proficiency: str | None = Field(default=None, max_length=64)
-    proficiency_canonical_name: str | None = Field(default=None, max_length=64)
-    proficiency_observed_value: str | None = Field(default=None, max_length=64)
-    proficiency_extraction_confidence: float | None = Field(default=None, ge=0, le=1)
+    evidence: Evidence = "stated"
+
+
+class RoleProject(ProfileModel):
+    role_ref: LocalId
+    project_ref: LocalId
 
 
 class RoleSkill(ProfileModel):
@@ -210,10 +195,7 @@ class ProjectSkill(ProfileModel):
 
 class CandidateLanguage(ProfileModel):
     language_ref: LocalId
-    proficiency: str | None = Field(default=None, max_length=64)
-    proficiency_canonical_name: str | None = Field(default=None, max_length=64)
-    proficiency_observed_value: str | None = Field(default=None, max_length=64)
-    proficiency_extraction_confidence: float | None = Field(default=None, ge=0, le=1)
+    proficiency: Fluency = None
     is_native: bool | None = None
 
 
@@ -235,12 +217,12 @@ class CandidateCertification(ProfileModel):
         return self
 
 
-class LLMProfile(ProfileModel):
+class GraphFacts[T](ProfileModel):
     schema_version: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")
-    candidate: LLMCandidate
-    roles: list[LLMRole] = Field(default_factory=list, max_length=100)
+    candidate: T
+    roles: list[Role] = Field(default_factory=list, max_length=100)
     organizations: list[Organization] = Field(default_factory=list, max_length=100)
-    projects: list[LLMProject] = Field(default_factory=list, max_length=100)
+    projects: list[Project] = Field(default_factory=list, max_length=100)
     skills: list[Skill] = Field(default_factory=list, max_length=500)
     languages: list[Language] = Field(default_factory=list, max_length=100)
     locations: list[Location] = Field(default_factory=list, max_length=50)
@@ -251,6 +233,7 @@ class LLMProfile(ProfileModel):
     )
     candidate_skills: list[CandidateSkill] = Field(default_factory=list, max_length=500)
     role_skills: list[RoleSkill] = Field(default_factory=list, max_length=1000)
+    role_projects: list[RoleProject] = Field(default_factory=list, max_length=100)
     candidate_projects: list[CandidateProject] = Field(
         default_factory=list, max_length=100
     )
@@ -285,6 +268,8 @@ class LLMProfile(ProfileModel):
         refs += [("skill", item.skill_ref) for item in self.candidate_skills]
         refs += [("role", item.role_ref) for item in self.role_skills]
         refs += [("skill", item.skill_ref) for item in self.role_skills]
+        refs += [("role", item.role_ref) for item in self.role_projects]
+        refs += [("project", item.project_ref) for item in self.role_projects]
         refs += [("project", item.project_ref) for item in self.candidate_projects]
         refs += [("project", item.project_ref) for item in self.project_skills]
         refs += [("skill", item.skill_ref) for item in self.project_skills]
@@ -301,7 +286,7 @@ class LLMProfile(ProfileModel):
         return self
 
     @staticmethod
-    def _unique(items: list[ProfileModel]) -> set[str]:
+    def _unique(items: list[Any]) -> set[str]:
         values = [str(item.local_id) for item in items]
         if len(values) != len(set(values)):
             raise ValueError("duplicate source-local entity identifier")
@@ -309,7 +294,8 @@ class LLMProfile(ProfileModel):
 
     def _reject_duplicate_relationships(self) -> None:
         collections = [
-            (self.candidate_roles, ("role_ref",)),
+            (self.candidate_roles, ("role_ref", "from_date")),
+            (self.role_projects, ("role_ref", "project_ref")),
             (self.role_organizations, ("role_ref", "organization_ref")),
             (self.candidate_skills, ("skill_ref",)),
             (self.role_skills, ("role_ref", "skill_ref")),
@@ -325,15 +311,14 @@ class LLMProfile(ProfileModel):
                 raise ValueError("duplicate relationship reference")
 
 
-class ParsedProfile(LLMProfile):
-    candidate: Candidate  # type: ignore[assignment]
-    roles: list[Role] = Field(default_factory=list, max_length=100)  # type: ignore[assignment]
-    projects: list[Project] = Field(default_factory=list, max_length=100)  # type: ignore[assignment]
+ProfileFacts = GraphFacts[LLMCandidate]
 
+
+class ParsedProfile(GraphFacts[Candidate]):
     @classmethod
-    def from_llm(
+    def from_facts(
         cls,
-        payload: LLMProfile,
+        payload: ProfileFacts,
         *,
         candidate_id: UUID,
         telegram_id: int,
@@ -375,20 +360,16 @@ class SafeCandidate(ProfileModel):
     summary: str | None = Field(default=None, max_length=10_000)
 
 
-class SafeParsedProfile(LLMProfile):
-    """ParsedProfile variant for status responses with telegram_id redacted (PII protection)."""
-
-    candidate: SafeCandidate  # type: ignore[assignment]
-    roles: list[Role] = Field(default_factory=list, max_length=100)  # type: ignore[assignment]
-    projects: list[Project] = Field(default_factory=list, max_length=100)  # type: ignore[assignment]
-
+class SafeParsedProfile(GraphFacts[SafeCandidate]):
     @classmethod
     def from_parsed_profile(cls, profile: ParsedProfile) -> SafeParsedProfile:
         """Create a safe copy excluding telegram_id from the candidate."""
         data = profile.model_dump(mode="python")
-        candidate_data = {k: v for k, v in data["candidate"].items() if k != "telegram_id"}
+        candidate_data = {
+            k: v for k, v in data["candidate"].items() if k != "telegram_id"
+        }
         data["candidate"] = candidate_data
         return cls.model_validate(data)
 
 
-__all__ = ["LLMProfile", "ParsedProfile", "SafeParsedProfile", "SafeCandidate"]
+__all__ = ["ProfileFacts", "ParsedProfile", "SafeParsedProfile", "SafeCandidate"]

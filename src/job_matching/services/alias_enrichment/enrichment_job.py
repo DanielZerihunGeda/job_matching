@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline LLM-assisted alias enrichment pipeline for alias_catalog.v1.json.
+"""Offline LLM-assisted alias enrichment pipeline for alias_catalog.v2.json.
 
 This script:
 1. Reads the alias catalog
@@ -18,25 +18,19 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-from job_matching.services.aliases import AliasCatalog, AliasDomain, canonical_key
-from job_matching.core.config import LLMSettings
 from job_matching.services.alias_enrichment.llm_client import (
     AliasCandidateGenerator,
     GenerationResult,
     generate_candidates_all_domains,
-    generate_candidates_for_domain,
 )
 from job_matching.services.alias_enrichment.validation import (
     DomainValidationReport,
-    EntityValidationReport,
-    ValidationResult,
     validate_all_domains,
-    validate_domain,
 )
+from job_matching.services.aliases import AliasCatalog, AliasDomain
 
 
 @dataclass
@@ -288,7 +282,7 @@ def create_next_version_catalog(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Offline LLM-assisted alias enrichment for alias_catalog.v1.json",
+        description="Offline LLM-assisted alias enrichment for alias_catalog.v2.json",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -309,8 +303,8 @@ Examples:
     parser.add_argument(
         "--catalog",
         type=Path,
-        default=Path("src/job_matching/resources/alias_catalog.v1.json"),
-        help="Path to alias catalog (default: src/job_matching/resources/alias_catalog.v1.json)",
+        default=Path("src/job_matching/resources/alias_catalog.v2.json"),
+        help="Path to alias catalog (default: src/job_matching/resources/alias_catalog.v2.json)",
     )
     parser.add_argument(
         "--domain",

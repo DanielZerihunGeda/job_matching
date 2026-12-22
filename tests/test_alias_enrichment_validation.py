@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-import pytest
-
 from job_matching.services.alias_enrichment.validation import (
-    ValidationResult,
-    EntityValidationReport,
-    DomainValidationReport,
-    validate_proposed_aliases,
-    validate_domain,
-    validate_all_domains,
     GENERIC_DENYLIST,
     MIN_ALIAS_LENGTH,
+    EntityValidationReport,
+    validate_all_domains,
+    validate_domain,
+    validate_proposed_aliases,
 )
-from job_matching.services.aliases import AliasCatalog, AliasDomain, AliasEntry
+from job_matching.services.aliases import (
+    AliasCatalog,
+    AliasDomain,
+    AliasDomainCatalog,
+    AliasEntry,
+)
 
 
 def _make_test_catalog() -> AliasCatalog:
@@ -115,7 +116,6 @@ def _make_test_catalog() -> AliasCatalog:
     )
 
     # Add minimal entries for all required domains
-    from job_matching.services.aliases import AliasDomain
     required_domains = set(AliasDomain.__args__)
 
     all_domains = {
@@ -135,13 +135,11 @@ def _make_test_catalog() -> AliasCatalog:
 
     return AliasCatalog(
         catalogVersion="test-catalog-v1",
-        normalizerVersion="candidate-normalizer-v1",
+        normalizerVersion="candidate-normalizer-v2-0.85-0.886",
         domains=all_domains,
     )
 
 
-# Import the internal model for test catalog creation
-from job_matching.services.aliases import AliasDomainCatalog
 
 
 class TestValidationBasics:
@@ -438,8 +436,8 @@ class TestIdempotency:
         report2 = validate_domain(catalog, "skill", proposals)
 
         assert report1.summary == report2.summary
-        for er1, er2 in zip(report1.entity_reports, report2.entity_reports):
-            for r1, r2 in zip(er1.results, er2.results):
+        for er1, er2 in zip(report1.entity_reports, report2.entity_reports,strict=True):
+            for r1, r2 in zip(er1.results, er2.results,strict=True):
                 assert r1.status == r2.status
                 assert r1.reason == r2.reason
 
