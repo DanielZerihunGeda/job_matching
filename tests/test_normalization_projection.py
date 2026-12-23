@@ -1,6 +1,6 @@
 """Deterministic entity resolution and complete graph contract tests."""
 
-from job_matching.db.neo4j_schema import CONSTRAINTS, INDEXES, vector_indexes
+from job_matching.db.neo4j_schema import CONSTRAINTS, INDEXES, vector_index
 from job_matching.services.normalization import (
     best_match,
     levenshtein_similarity,
@@ -62,12 +62,12 @@ def test_every_merge_target_has_constraint_and_projection_has_all_relationships(
     assert "CYPHER 25" == PROJECTION_QUERY.splitlines()[0]
     assert "Document" not in schema + PROJECTION_QUERY
     assert "Chunk" not in schema + PROJECTION_QUERY
-    vector_schema = "\n".join(vector_indexes(768))
-    assert "role_embedding_vector_idx" in vector_schema
+    vector_schema = vector_index(768)
+    assert "Role" not in vector_schema
     assert "project_embedding_vector_idx" in vector_schema
-    assert vector_schema.count("`vector.dimensions`: 768") == 2
-    assert vector_schema.count("`vector.similarity_function`: 'cosine'") == 2
-    assert vector_schema.count("IF NOT EXISTS") == 2
+    assert vector_schema.count("`vector.dimensions`: 768") == 1
+    assert vector_schema.count("`vector.similarity_function`: 'cosine'") == 1
+    assert vector_schema.count("IF NOT EXISTS") == 1
 
 
 def test_projection_derives_tenure_and_is_additive() -> None:

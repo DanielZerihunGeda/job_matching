@@ -32,7 +32,6 @@ _DEFAULT_WEIGHTS = {
     "employment_type": 0.5,
     "proficiency": 0.5,
     "experience": 1.0,
-    "role_meaning": 1.25,
     "project_meaning": 1.0,
 }
 
@@ -194,7 +193,6 @@ def compile_search_plan(intent: ResolvedSearchIntent) -> SearchPlan:
     semantic = [
         SemanticQuery(
             signal_id=f"semantic-{index:03d}",
-            target="role" if item.requirement_type == "role_meaning" else "project",
             query=item.query,
             strength=item.strength,
             weight=item.requested_weight or _DEFAULT_WEIGHTS[item.requirement_type],

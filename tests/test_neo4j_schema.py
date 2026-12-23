@@ -14,16 +14,9 @@ def inspection_with_vector_config(dimensions: int) -> SchemaInspection:
         server_version="2026.01.3",
         constraints=frozenset(),
         indexes={
-            "role_embedding_vector_idx": "ONLINE",
             "project_embedding_vector_idx": "ONLINE",
         },
         vector_indexes={
-            "role_embedding_vector_idx": {
-                "dimensions": dimensions,
-                "similarity": "cosine",
-                "labelsOrTypes": ["Role"],
-                "properties": ["embedding"],
-            },
             "project_embedding_vector_idx": {
                 "dimensions": dimensions,
                 "similarity": "cosine",

@@ -228,12 +228,6 @@ async def test_parsed_snapshot_stores_role_and_project_embeddings_atomically(
     )
     profile = profile.model_copy(
         update={
-            "roles": [
-                item.model_copy(
-                    update={"embedding": [0.1, 0.2], "embedding_model": "owned-model"}
-                )
-                for item in profile.roles
-            ],
             "projects": [
                 item.model_copy(
                     update={"embedding": [0.3, 0.4], "embedding_model": "owned-model"}
@@ -285,9 +279,7 @@ async def test_parsed_snapshot_stores_role_and_project_embeddings_atomically(
         "SELECT embedding,embedding_model,embedding_dimension FROM candidate_ingestion.projects WHERE snapshot_id=$1",
         snapshot_id,
     )
-    assert list(role["embedding"]) == [0.1, 0.2]
-    assert role["embedding_model"] == "owned-model"
-    assert role["embedding_dimension"] == 2
+    assert set(role.values()) == {None}
     assert list(project["embedding"]) == [0.3, 0.4]
     assert project["embedding_model"] == "owned-model"
     assert project["embedding_dimension"] == 2
@@ -336,7 +328,7 @@ async def test_traceparent_connects_request_retries_and_projection(
     processing = PostgresProcessingRepository(postgres.pool, embedding_dimensions=2)
     payload = nested_cv()
     payload["location"] = {"city": "Remote", "country": "UTC+3"}
-    payload["roles"][0]["description"] = "Synthetic Person led the team"
+    payload["projects"][0]["description"] = "Synthetic Person led the team"
     invalid = {
         "candidate": {
             "full_name": "Synthetic Person",
@@ -351,7 +343,7 @@ async def test_traceparent_connects_request_retries_and_projection(
                 200,
                 json={
                     "data": [
-                        {"index": i, "embedding": [0.12345, 0.6789]} for i in range(2)
+                        {"index": i, "embedding": [0.12345, 0.6789]} for i in range(1)
                     ],
                     "usage": {"prompt_tokens": 7},
                 },
@@ -681,7 +673,7 @@ async def test_ordered_replay_is_resumable_and_traced(postgres):
             )
             (claim,) = await jobs.claim_jobs("parser", 1, 60)
             data = minimal_payload()
-            data["roles"][0]["description"] = description
+            data["candidate"]["summary"] = description
             profile = ParsedProfile.from_facts(
                 ProfileFacts.model_validate(data),
                 candidate_id=claim.candidate_id,
@@ -708,7 +700,7 @@ async def test_ordered_replay_is_resumable_and_traced(postgres):
                 s.attributes["langfuse.trace.metadata.position"] for s in roots
             ] == ["1", "2"]
             result = await graph.execute_read(
-                "CYPHER 25 MATCH (:Candidate {telegramId:$id})-[:HAS_EXPERIENCE_IN]->(r:Role) RETURN r.description AS description",
+                "CYPHER 25 MATCH (c:Candidate {telegramId:$id})-[:HAS_EXPERIENCE_IN]->(:Role) RETURN c.summary AS description",
                 {"id": telegram},
             )
             assert [r["description"] for r in result.records] == ["Updated"]

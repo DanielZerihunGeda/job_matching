@@ -1,6 +1,11 @@
 # ADR 0004: Candidate graph identity, merge-or-create rules, and a definition-led parser
 
-Status: accepted
+Status: accepted, revised 2026-12-22
+
+Revision: the first live run left all job text in `Role.description` and gave a CV
+with four jobs only its two standalone Projects. Role and Project are now shared,
+Role is a keyword with no description or embedding, Projects are extracted from
+job text, and properties are cut to what is used.
 
 Supersedes in part: `docs/implementations/candidate-document-ingestion/08-entity-resolution-and-graph-projection.md`
 (threshold `0.75`; exact `roleId`/`projectId` identity; Location matched on
@@ -37,45 +42,52 @@ Tracing showed two classes of failure.
 ### Graph shape
 
 ```
-(Candidate)-[:HAS_EXPERIENCE_IN {from, to, isCurrent, engagementType, seniority, tenureYears}]->(Role)-[:AT]->(Organization)
-(Candidate)-[:HAS_PROJECT]->(Project)      (Role)-[:HAS_PROJECT]->(Project)
-(Candidate)-[:HAS_SKILL {evidence}]->(Skill)
+(Candidate)-[:HAS_EXPERIENCE_IN {organizationId, from, to, isCurrent, engagementType, seniority, tenureYears}]->(Role)-[:AT]->(Organization)
+(Candidate)-[:HAS_PROJECT]->(Project)<-[:HAS_PROJECT]-(Role)
+(Candidate)-[:HAS_SKILL {evidence, proficiency}]->(Skill)
+(Project)-[:USED_SKILL]->(Skill)<-[:USED_SKILL]-(Role)
 (Candidate)-[:LOCATED_IN]->(Location)
 ```
 
-- An **Experience Period** is one `HAS_EXPERIENCE_IN` edge: one continuous
-  stretch in one Role. Someone who left a role and came back gets a second edge
-  to the same Role node, not a second node.
-- `AT` replaces `HAS_EXPERIENCE_AT` and carries no properties.
-- Seniority and engagement type live on the Experience Period. A promotion
-  ("ML Engineer" → "Senior ML Engineer" at the same Organization) is one Role
-  with two periods.
+- **Role is a shared keyword**, like Skill: a canonical name and aliases. It has no
+  description and no embedding.
+- **An Experience Period is one `HAS_EXPERIENCE_IN` edge.** It holds everything
+  specific to the person, including `organizationId`. A Role has `AT` edges to many
+  Organizations, so the period decides which one is the Candidate's.
+- **Project is a shared, reusable capability**: "Fine-tune LLM models", not
+  "Fine-tune an LLM for health AI". It carries the meaning of the work and is the
+  only embedded node.
+- Every Project of a Candidate has a direct `HAS_PROJECT` edge from that Candidate.
+  Work done in a job also has one from the Role.
+- Seniority and engagement type live on the Experience Period. A promotion at the
+  same Organization is one Role with two periods.
 
 ### Merge or create, never replace
 
-Every new CV either merges into an existing node or creates a new one. Nothing
-is pruned, detached or replaced. When a node merges, the newest CV's description
-and embedding win, and edges only accumulate.
+Every new CV either merges into an existing node or creates a new one. Nothing is
+pruned, detached or replaced. A shared node keeps the name, description and
+embedding it was created with, so one person's CV cannot reword a node that others
+link to. Aliases and edges accumulate.
 
 | Node | Scope | Identity rule |
 |---|---|---|
-| Role | per Candidate and Organization (or no Organization) | Levenshtein ≥ 0.85 on the canonical title, seniority words removed, scored against the title and its aliases. Best score wins. |
+| Role | shared | Levenshtein ≥ 0.85 on the canonical name, seniority words removed, against the name and its aliases. |
 | Organization | shared | Levenshtein ≥ 0.85 on the common trading name, against the name and its aliases. Marketplaces such as Upwork are ordinary Organizations. Self-employment with no named client has no Organization. |
-| Project | per Candidate | Cosine ≥ 0.886 on an embedding of a capability-level description. The same capability delivered for different clients is one node. |
+| Project | shared | The same normalized name, otherwise cosine ≥ 0.886 on name, description and skills. |
 | Skill, Language | shared | Levenshtein ≥ 0.85 on the canonical name, against the name and its aliases. |
 | Certification | shared | Issuer, then name, each Levenshtein ≥ 0.85. Both must pass. Without an issuer, name only, and only against other issuer-less certifications. |
 | Location | shared; where the Candidate lives | Country, then city, each Levenshtein ≥ 0.85. Both must pass. No region. |
 
-- Every node of a label is written with the same property set. No property
-  exists on some nodes of a label and not on others.
+- **Properties are minimal.** The spec's "Graph properties" section is the complete
+  list. Values derivable from the name and aliases, resolution scores, and snapshot
+  or version stamps are not stored. Merge decisions are visible in traces.
+- Every node of a label is written with the same property set.
 - **Aliases** are conventional alternate names only (`js` → JavaScript,
   `SRE` → Site Reliability Engineer). They come from the versioned alias catalog
   plus an LLM-supplied `aliases` field. Spelling and case variants are never
   stored as aliases. Normalization removes those.
-- The thresholds are settings. They are part of `normalizer_version`, so a
-  replay with the same version gives the same graph.
-- The role embedding contains only title, description and skills, with no
-  Organization or employment type. It is used for search, not for identity.
+- The thresholds are settings. They are part of `normalizer_version`, which is
+  recorded in traces and settings, not on nodes.
 
 ### Parser contract
 
@@ -83,6 +95,8 @@ and embedding win, and edges only accumulate.
   their organization, periods, skills and projects. Code flattens it into the
   graph contract (`ParsedProfile`), assigning ids and building every link.
   Dangling or missing links become impossible by construction.
+- **Projects come from job text.** Each distinct piece of work in a job becomes a
+  Project under that role. The role has no description field for the text to land in.
 - **Entity meaning lives in `Field(description=...)`**: short, positive
   definitions next to the field they govern. The system prompt says only scope
   and evidence. It contains no negative instruction lists and no counts.
@@ -98,12 +112,17 @@ and embedding win, and edges only accumulate.
 
 ## Rejected alternatives
 
+- **One Role node per Candidate and Organization.** The original decision. It
+  repeats the same keyword for every job. The Experience Period already separates
+  people and Organizations.
+- **One Project node per Candidate.** Also the original decision. It prevents the
+  reuse that capability-level wording is for.
+- **Keeping the industry removed from a Project's wording somewhere else.** Extra
+  complexity that is not needed now.
 - **Replacing a Candidate's nodes on every new CV.** This is simpler, but it
   throws away experience the newer CV omits. The graph is meant to accumulate.
-- **Role identity by embedding cosine.** It is threshold-sensitive and
-  non-deterministic across embedding models. It also merges the same role held
-  at two Organizations into one node, which loses which period belonged to which
-  Organization ("2+ years at X" then gives false positives).
+- **Role identity by embedding cosine.** Threshold-sensitive and different across
+  embedding models. A Role is a keyword, so text matching is enough.
 - **Candidate → Organization → Role.** Organization is shared, so a path through
   it reaches other Candidates' Roles.
 - **A `kind` property on some Organizations (platform vs employer).** It breaks
@@ -126,9 +145,14 @@ and embedding win, and edges only accumulate.
   certifications, and `evidence` on `candidate_skill`. It loses
   `extraction_confidence` and the location `region`. All of these are facts
   stated in the CV. Nothing new is collected from the Candidate.
-- Matching reads tenure and engagement type from Experience Periods, sums tenure
-  across a Role's periods, and reaches Projects through both the Candidate and
-  its Roles.
+- Matching reads tenure, engagement type and Organization from Experience Periods,
+  and Projects only through the Candidate's own `HAS_PROJECT` edges. Candidate →
+  Role → Project would return other people's work.
+- Role-meaning search (`role_meaning`) is removed. Roles match by name and alias,
+  and Projects carry semantic search.
+- The graph no longer says at which Organization a Candidate did a Project, or
+  which industry it was for.
+- The PostgreSQL schema does not change in this revision.
 - Changing a threshold or the normalizer changes what a rebuild produces, so it
   needs a `normalizer_version` bump.
 - Merging depends on what is already in the graph, so projection order matters.

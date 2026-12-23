@@ -9,6 +9,7 @@ from job_matching.schemas.profile import (
     Language,
     Location,
     Organization,
+    Role,
     Skill,
 )
 from job_matching.services.aliases import AliasDomain, AliasResolver, normalized_aliases
@@ -17,12 +18,13 @@ from job_matching.services.normalization import (
     best_match,
     normalize_text,
     organization_key,
+    role_title_key,
 )
 from job_matching.tracing import stage
 
 type Node = dict[str, Any]
 type Pages = Callable[[], AsyncIterator[dict[str, Node]]]
-type Shared = Certification | Language | Location | Organization | Skill
+type Shared = Certification | Language | Location | Organization | Role | Skill
 
 
 def key_for(domain: str, name: str) -> str:
@@ -32,9 +34,20 @@ def key_for(domain: str, name: str) -> str:
 
 def conventional_aliases(
     name: str, values: list[str], threshold: float
-) -> tuple[list[str], list[str]]:
+) -> list[str]:
     return normalized_aliases(
         name, [v for v in values if accept_alias(name, v, threshold)]
+    )[0]
+
+
+def role_display(title: str) -> str:
+    """The keyword without seniority, keeping the CV's spelling when it had none."""
+    name = role_title_key(title)[0]
+    if normalize_text(title) == name:
+        return title
+    return " ".join(
+        word.upper() if word in {"ai", "ml", "qa", "vp"} else word.capitalize()
+        for word in name.split()
     )
 
 
@@ -56,13 +69,15 @@ class SharedResolution:
             }
             extra.update(
                 country=display,
-                countryNormalizedAliases=country.aliases if country else [],
                 countryCanonicalKey=country.key
                 if country
                 else key_for("country", display),
             )
             domain = "city"
             value = item.city or ""
+        elif isinstance(item, Role):
+            domain = "role_title"
+            value = role_display(item.title)
         else:
             value = item.name
             if isinstance(item, Organization):
@@ -87,7 +102,6 @@ class SharedResolution:
                     else key_for("industry", item.industry)
                     if item.industry
                     else None,
-                    industryNormalizedAliases=industry.aliases if industry else [],
                 )
             elif isinstance(item, Skill):
                 domain = "skill"
@@ -102,7 +116,6 @@ class SharedResolution:
                     else None
                 )
                 extra.update(
-                    issuerNormalizedAliases=issuer.aliases if issuer else [],
                     issuer=issuer.display if issuer else item.issuer,
                     issuerCanonicalKey=issuer.key
                     if issuer
@@ -115,7 +128,7 @@ class SharedResolution:
         if entry:
             aliases.extend(entry.aliases)
         normalized = normalize_text(name)
-        canonical = entry.key if entry else key_for(domain, name)
+        canonical = entry.key if entry else key_for(domain.replace("_", "-"), name)
         composite = normalized or name.casefold()
         if isinstance(item, Location):
             extra.update(
@@ -124,24 +137,20 @@ class SharedResolution:
             composite = normalize_text(extra["country"]) + "|" + normalized
             canonical = "location:" + composite
             name = name or extra["country"]
-        elif isinstance(item, Certification) and extra["issuer"]:
+        else:
+            extra["name"] = name
+        if isinstance(item, Certification) and extra["issuer"]:
             composite = normalize_text(extra["issuer"]) + "|" + composite
             canonical = "certification:" + composite
         label = type(item).__name__
         node_id = str(uuid5(NAMESPACE_URL, f"{label}:{composite}"))
-        aliases, keys = conventional_aliases(name, aliases, self.threshold)
         return {
             **extra,
             label.lower() + "Id": node_id,
             "canonicalKey": canonical
             if len(canonical) <= 160
             else label.lower() + ":" + node_id,
-            "name": name,
-            "normalizedName": normalize_text(name),
-            "aliases": aliases,
-            "normalizedAliases": keys,
-            "normalizedComposite": composite,
-            "lookupBucket": label,
+            "aliases": conventional_aliases(name, aliases, self.threshold),
         }
 
     async def _best(
@@ -184,9 +193,14 @@ class SharedResolution:
         label = type(item).__name__
         id_key = label.lower() + "Id"
         observed = (
-            (item.city or item.country) if isinstance(item, Location) else item.name
+            item.city or item.country
+            if isinstance(item, Location)
+            else item.title
+            if isinstance(item, Role)
+            else item.name
         )
-        with stage("neo4j.entity_resolution") as call:
+        span = "role" if isinstance(item, Role) else "entity"
+        with stage(f"neo4j.{span}_resolution") as call:
             incoming = self.describe(item)
             call.input({"label": label, "item": item, "threshold": self.threshold})
             steps: Node = {}
@@ -212,22 +226,22 @@ class SharedResolution:
             )
             node = winner or incoming
             if winner is not None:
-                node["aliases"], node["normalizedAliases"] = conventional_aliases(
-                    node["name"],
+                node["aliases"] = conventional_aliases(
+                    node.get("name") or node.get("city") or node["country"],
                     (node.get("aliases") or []) + incoming["aliases"],
                     self.threshold,
                 )
             method = "fuzzy_reused" if winner else "created_below_threshold"
-            node.update(
-                resolutionMethod=method,
-                resolutionScore=score,
-                resolutionThreshold=self.threshold,
-            )
             call.output(
                 {
                     "label": label,
                     "observed": observed,
-                    "normalized": incoming["normalizedName"],
+                    "normalized": normalize_text(
+                        incoming.get("name") or incoming.get("city") or observed
+                    ),
+                    "seniority": role_title_key(item.title)[1]
+                    if isinstance(item, Role)
+                    else None,
                     "threshold": self.threshold,
                     "decision": "reused" if winner else "created",
                     "method": method,

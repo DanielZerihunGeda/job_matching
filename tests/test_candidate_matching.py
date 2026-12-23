@@ -15,7 +15,7 @@ from job_matching.main import create_app
 from job_matching.observability import safe_event
 from job_matching.repositories.matching import (
     ANN_PROJECT_SEMANTIC_QUERY,
-    ANN_ROLE_SEMANTIC_QUERY,
+    EXACT_PROJECT_SEMANTIC_QUERY,
     CANDIDATE_FACTS_QUERY,
     ELIGIBLE_CANDIDATES_QUERY,
     CandidateFacts,
@@ -90,7 +90,7 @@ class AliasLookupConnector:
 @pytest.mark.asyncio
 async def test_jd_aliases_and_misspellings_resolve_from_graph_properties() -> None:
     repository = CandidateMatchRepository(AliasLookupConnector([
-        {"canonicalKey": "skill:javascript", "name": "JavaScript", "normalizedAliases": ["js", "ecmascript"]}
+        {"canonicalKey": "skill:javascript", "name": "JavaScript", "aliases": ["js", "ecmascript"]}
     ]), candidate_set_limit=10)
     alias = await repository.resolve_alias("skill", "JS", "JavaScript")
     misspelling = await repository.resolve_alias("skill", "javascrip")
@@ -101,8 +101,8 @@ async def test_jd_aliases_and_misspellings_resolve_from_graph_properties() -> No
 @pytest.mark.asyncio
 async def test_ambiguous_graph_alias_is_not_silently_resolved() -> None:
     repository = CandidateMatchRepository(AliasLookupConnector([
-        {"canonicalKey": "skill:one", "name": "One", "normalizedAliases": ["shared"]},
-        {"canonicalKey": "skill:two", "name": "Two", "normalizedAliases": ["shared"]},
+        {"canonicalKey": "skill:one", "name": "One", "aliases": ["shared"]},
+        {"canonicalKey": "skill:two", "name": "Two", "aliases": ["shared"]},
     ]), candidate_set_limit=10)
     result = await repository.resolve_alias("skill", "shared")
     assert result.status == "ambiguous"
@@ -248,7 +248,7 @@ def test_missing_noisy_facts_do_not_exclude_and_sorting_is_stable() -> None:
 
 
 def test_score_normalization_coverage_and_semantic_tie_breaking() -> None:
-    semantic_query = SemanticQuery(signalId="semantic-000", target="role", query="systems", strength="preferred", weight=1, sourceText="systems")
+    semantic_query = SemanticQuery(signalId="semantic-000", query="systems", strength="preferred", weight=1, sourceText="systems")
     plan = SearchPlan(planVersion="v1", intentSchemaVersion="v1", aliasCatalogVersion="v1", normalizerVersion="v1", complete=True, hardConstraints=[], structuredSignals=[], semanticQueries=[semantic_query], unresolvedMandatoryRequirements=[])
     service = object.__new__(CandidateMatchingService)
     result = service._score(plan, [facts("b"), facts("a")], {"semantic-000": {"a": 0.8, "b": 0.8}}, 0)
@@ -274,13 +274,13 @@ async def test_semantic_repository_uses_max_per_candidate_per_criterion() -> Non
         {"candidateId": "candidate-a", "nodeId": "r2", "score": 0.9},
     ])
     repository = CandidateMatchRepository(connector, candidate_set_limit=10)
-    query = SemanticQuery(signalId="s", target="role", query="systems", strength="preferred", weight=1, sourceText="systems")
+    query = SemanticQuery(signalId="s", query="systems", strength="preferred", weight=1, sourceText="systems")
     scores = await repository.semantic_scores(query, [1.0], ["candidate-a"], embedding_model="m", embedding_dimensions=1, exact=True, ann_top_k=5, result_limit=10)
     assert scores == {"candidate-a": 0.9}
 
 
 def test_search_cypher_is_predefined_parameterized_bounded_and_read_only() -> None:
-    for query in (ELIGIBLE_CANDIDATES_QUERY, CANDIDATE_FACTS_QUERY, ANN_ROLE_SEMANTIC_QUERY, ANN_PROJECT_SEMANTIC_QUERY):
+    for query in (ELIGIBLE_CANDIDATES_QUERY, CANDIDATE_FACTS_QUERY, EXACT_PROJECT_SEMANTIC_QUERY, ANN_PROJECT_SEMANTIC_QUERY):
         assert query.startswith("CYPHER 25")
         assert "$" in query
         assert "RETURN *" not in query
@@ -432,3 +432,18 @@ async def test_search_reports_configured_normalizer_version():
         == plan.normalizer_version
         == graph.normalizer_version
     )
+
+
+@pytest.mark.asyncio
+async def test_country_code_resolves_through_catalog_without_stored_aliases() -> None:
+    repository = CandidateMatchRepository(AliasLookupConnector([
+        {"canonicalKey": "country:et", "name": "Ethiopia", "aliases": []}
+    ]), candidate_set_limit=10)
+    result = await repository.resolve_alias("country", "ET")
+    assert (result.canonical_key, result.method) == ("country:et", "alias")
+
+
+def test_role_meaning_is_not_a_search_requirement() -> None:
+    with pytest.raises(ValueError):
+        raw_intent([], [{"requirementType": "role_meaning", "query": "engineering",
+                         "sourceText": "engineering", "strength": "preferred"}])

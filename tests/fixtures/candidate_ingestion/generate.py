@@ -729,7 +729,7 @@ def kitchen_sink_extraction() -> dict[str,Any]:
         "schema_version":"candidate-profile-v2","candidate":data["candidate"],
         "location":{"city":"San Francisco","country":"United States"},
         "skills":list(skills.values()),
-        "roles":[{"title":r["title"],"description":r["description"],"organization":orgs[link["organization_ref"]],
+        "roles":[{"title":r["title"],"organization":orgs[link["organization_ref"]],
                   "periods":[{"from":period["from_date"],"to":period["to_date"],"is_current":period["is_current"],"engagement_type":r["employment_type"]}],
                   "skills":[skills[key] for key in data["role_skills"][r["local_id"]]]}
                  for r,period,link in zip(data["roles"],data["candidate_roles"],data["role_organizations"],strict=True)],

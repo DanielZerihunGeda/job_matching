@@ -104,7 +104,12 @@ class HTTPStructuredResumeLLM:
     ) -> LLMResult:
         system_prompt = (
             "Extract what the trusted CV text states. Skills may also be inferred "
-            "when the work described clearly implies them. Use standard names, follow "
+            "when the work described clearly implies them. Projects are shared between "
+            "people: read each piece of work from the CV, then write its name and "
+            "description as the general capability behind it, so the same words fit "
+            "someone who did this work for another company, industry or product. "
+            "Tool and product names go in that project's skills. Results and figures "
+            "stay in the CV. Use standard names, follow "
             f"each field's description and set schema_version to {self.settings.schema_version}."
         )
         if validation_categories:

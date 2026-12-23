@@ -161,6 +161,8 @@ services:
       - "127.0.0.1:7687:7687"
     environment:
       NEO4J_AUTH: ${NEO4J_USERNAME:?NEO4J_USERNAME must be set in .env}/${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set in .env}
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_security_procedures_unrestricted: "apoc.meta.*"
     volumes:
       - neo4j-data:/data
       - neo4j-logs:/logs

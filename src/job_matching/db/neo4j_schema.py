@@ -18,10 +18,9 @@ CONSTRAINTS: Final[tuple[str, ...]] = (
     "CYPHER 25 CREATE CONSTRAINT organization_id_unique IF NOT EXISTS FOR (n:Organization) REQUIRE n.organizationId IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT skill_id_unique IF NOT EXISTS FOR (n:Skill) REQUIRE n.skillId IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT language_id_unique IF NOT EXISTS FOR (n:Language) REQUIRE n.languageId IS UNIQUE",
-    "CYPHER 25 CREATE CONSTRAINT language_iso_code_unique IF NOT EXISTS FOR (n:Language) REQUIRE n.isoCode IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT location_id_unique IF NOT EXISTS FOR (n:Location) REQUIRE n.locationId IS UNIQUE",
-    "CYPHER 25 CREATE CONSTRAINT location_complete_key_unique IF NOT EXISTS FOR (n:Location) REQUIRE n.completeKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT certification_id_unique IF NOT EXISTS FOR (n:Certification) REQUIRE n.certificationId IS UNIQUE",
+    "CYPHER 25 CREATE CONSTRAINT role_canonical_key_unique IF NOT EXISTS FOR (n:Role) REQUIRE n.canonicalKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT organization_canonical_key_unique IF NOT EXISTS FOR (n:Organization) REQUIRE n.canonicalKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT skill_canonical_key_unique IF NOT EXISTS FOR (n:Skill) REQUIRE n.canonicalKey IS UNIQUE",
     "CYPHER 25 CREATE CONSTRAINT language_canonical_key_unique IF NOT EXISTS FOR (n:Language) REQUIRE n.canonicalKey IS UNIQUE",
@@ -30,35 +29,40 @@ CONSTRAINTS: Final[tuple[str, ...]] = (
 )
 
 INDEXES: Final[tuple[str, ...]] = (
-    "CYPHER 25 CREATE INDEX skill_lookup_idx IF NOT EXISTS FOR (n:Skill) ON (n.lookupBucket, n.normalizedName)",
-    "CYPHER 25 CREATE INDEX organization_lookup_idx IF NOT EXISTS FOR (n:Organization) ON (n.lookupBucket, n.normalizedName)",
-    "CYPHER 25 CREATE INDEX certification_lookup_idx IF NOT EXISTS FOR (n:Certification) ON (n.lookupBucket, n.normalizedComposite)",
-    "CYPHER 25 CREATE INDEX language_lookup_idx IF NOT EXISTS FOR (n:Language) ON (n.lookupBucket, n.normalizedName)",
-    "CYPHER 25 CREATE INDEX location_lookup_idx IF NOT EXISTS FOR (n:Location) ON (n.lookupBucket, n.normalizedComposite)",
-    "CYPHER 25 CREATE INDEX role_owner_idx IF NOT EXISTS FOR (n:Role) ON (n.candidateId)",
-    "CYPHER 25 CREATE INDEX project_owner_idx IF NOT EXISTS FOR (n:Project) ON (n.candidateId)",
-    "CYPHER 25 CREATE INDEX role_title_lookup_idx IF NOT EXISTS FOR (n:Role) ON (n.titleCanonicalKey, n.normalizedTitle)",
     "CYPHER 25 CREATE INDEX organization_industry_lookup_idx IF NOT EXISTS FOR (n:Organization) ON (n.industryCanonicalKey)",
 )
 
-VECTOR_INDEX_NAMES: Final[tuple[str, str]] = (
-    "role_embedding_vector_idx",
-    "project_embedding_vector_idx",
+# Dropped on startup: they cover properties that are no longer written.
+RETIRED: Final[tuple[str, ...]] = (
+    "CYPHER 25 DROP CONSTRAINT language_iso_code_unique IF EXISTS",
+    "CYPHER 25 DROP CONSTRAINT location_complete_key_unique IF EXISTS",
+    *(
+        f"CYPHER 25 DROP INDEX {name} IF EXISTS"
+        for name in (
+            "skill_lookup_idx",
+            "organization_lookup_idx",
+            "certification_lookup_idx",
+            "language_lookup_idx",
+            "location_lookup_idx",
+            "role_owner_idx",
+            "project_owner_idx",
+            "role_title_lookup_idx",
+            "role_embedding_vector_idx",
+        )
+    ),
 )
 
+VECTOR_INDEX_NAME: Final = "project_embedding_vector_idx"
 
-def vector_indexes(dimensions: int) -> tuple[str, str]:
+
+def vector_index(dimensions: int) -> str:
     if not 1 <= dimensions <= 4096:
         raise ValueError("embedding dimensions must be between 1 and 4096")
     return (
-        "CYPHER 25 CREATE VECTOR INDEX role_embedding_vector_idx IF NOT EXISTS "
-        "FOR (n:Role) ON (n.embedding) OPTIONS {indexConfig: {"
-        f"`vector.dimensions`: {dimensions}, "
-        "`vector.similarity_function`: 'cosine'}}",
-        "CYPHER 25 CREATE VECTOR INDEX project_embedding_vector_idx IF NOT EXISTS "
+        f"CYPHER 25 CREATE VECTOR INDEX {VECTOR_INDEX_NAME} IF NOT EXISTS "
         "FOR (n:Project) ON (n.embedding) OPTIONS {indexConfig: {"
         f"`vector.dimensions`: {dimensions}, "
-        "`vector.similarity_function`: 'cosine'}}",
+        "`vector.similarity_function`: 'cosine'}}"
     )
 
 
@@ -82,8 +86,8 @@ class CandidateGraphSchema:
     ) -> None:
         self.connector = connector
         self.embedding_dimensions = embedding_dimensions
-        self.vector_statements = vector_indexes(embedding_dimensions)
-        self.required_names = REQUIRED_SCHEMA_NAMES | frozenset(VECTOR_INDEX_NAMES)
+        self.vector_statement = vector_index(embedding_dimensions)
+        self.required_names = REQUIRED_SCHEMA_NAMES | {VECTOR_INDEX_NAME}
 
     async def inspect(self) -> SchemaInspection:
         version_result = await self.connector.execute_read(
@@ -129,7 +133,12 @@ class CandidateGraphSchema:
         if major < 2025:
             raise RuntimeError("Neo4j 2025.01 or newer is required for Cypher 25")
         self.validate_vector_indexes(before)
-        for statement in (*CONSTRAINTS, *INDEXES, *self.vector_statements):
+        for statement in (
+            *RETIRED,
+            *CONSTRAINTS,
+            *INDEXES,
+            self.vector_statement,
+        ):
             await self.connector.execute_write(cast(LiteralString, statement))
         deadline = (
             asyncio.get_running_loop().time()
@@ -146,8 +155,7 @@ class CandidateGraphSchema:
 
     def validate_vector_indexes(self, inspection: SchemaInspection) -> None:
         expected = {
-            "role_embedding_vector_idx": "Role",
-            "project_embedding_vector_idx": "Project",
+            VECTOR_INDEX_NAME: "Project",
         }
         for name, label in expected.items():
             config = inspection.vector_indexes.get(name)
@@ -183,6 +191,7 @@ __all__ = [
     "CandidateGraphSchema",
     "SCHEMA_VERSION",
     "SchemaInspection",
-    "VECTOR_INDEX_NAMES",
-    "vector_indexes",
+    "RETIRED",
+    "VECTOR_INDEX_NAME",
+    "vector_index",
 ]

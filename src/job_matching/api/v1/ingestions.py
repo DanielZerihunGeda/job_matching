@@ -48,8 +48,10 @@ async def submit_candidate_ingestion(
     repository: IngestionRepositoryDep,
     scanner: ClamAVDep,
     document: Annotated[UploadFile, File()],
-    telegram_id: Annotated[int, Form(alias="telegramId")],
-    source_message_id: Annotated[str, Form(alias="sourceMessageId")],
+    telegram_id: Annotated[int, Form(alias="telegramId", validation_alias="telegramId")],
+    source_message_id: Annotated[
+        str, Form(alias="sourceMessageId", validation_alias="sourceMessageId")
+    ],
     idempotency_key: Annotated[
         str, Header(alias="Idempotency-Key", min_length=1, max_length=128)
     ],

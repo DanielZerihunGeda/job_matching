@@ -68,14 +68,16 @@ class CVPeriod(ExperiencePeriod):
 
 
 class CVProject(ProfileModel):
-    name: ShortText = Field(description="Name of the piece of work.")
+    name: ShortText = Field(
+        description="The work as a reusable capability anyone in the field could share: an action and a general object, such as 'Fine-tune LLM models', 'Integrate enterprise business systems' or 'Build ETL pipelines and data warehouses'. Products and tools belong in skills."
+    )
     project_type: ProjectKind = Field(
         None, description="Setting in which the work was done."
     )
     description: str | None = Field(
         None,
         max_length=300,
-        description="1–3 sentences, ≤ 300 characters: problem type, technique, outcome, written as a reusable capability.",
+        description="1–3 sentences, ≤ 300 characters: the general problem type and technique, worded to fit anyone who has done this kind of work in any industry.",
     )
     skills: list[CVSkill] = Field(
         default_factory=list, max_length=500, description="Skills used on this project."
@@ -90,21 +92,20 @@ class CVRole(Named):
         None,
         description="Employer or named client, null for independent work with an unnamed client.",
     )
-    description: str | None = Field(
-        None, max_length=10000, description="Responsibilities and outcomes in this job."
-    )
     periods: list[CVPeriod] = Field(
         default_factory=list,
         max_length=100,
         description="Each continuous stretch in the role, with dates, current status, engagement type and seniority.",
     )
     skills: list[CVSkill] = Field(
-        default_factory=list, max_length=500, description="Skills used in this job."
+        default_factory=list,
+        max_length=500,
+        description="Skills tied to the job in general rather than to one of its projects.",
     )
     projects: list[CVProject] = Field(
         default_factory=list,
         max_length=100,
-        description="Specific pieces of work with outcomes placed under this role in the CV.",
+        description="Every distinct piece of work described in this job's text, one entry each. Text that joins different kinds of work, such as a data pipeline and a dashboard, gives one entry for each, and each entry covers one kind of work.",
     )
 
 
@@ -148,12 +149,12 @@ class CVExtraction(ProfileModel):
         None, description="City and country where the person lives now."
     )
     roles: list[CVRole] = Field(
-        default_factory=list, max_length=100, description="Jobs held by this person."
+        default_factory=list, max_length=100, description="Jobs from the experience section, each with an employer, client or dates."
     )
     projects: list[CVProject] = Field(
         default_factory=list,
         max_length=100,
-        description="Standalone pieces of work with outcomes.",
+        description="Pieces of work the CV lists outside any job, such as in a projects section.",
     )
     skills: list[CVSkill] = Field(
         default_factory=list,
@@ -238,8 +239,8 @@ def to_parsed_profile(
         )
         if role_ref:
             facts.role_projects.append(RoleProject(role_ref=role_ref, project_ref=ref))
-        else:
-            facts.candidate_projects.append(CandidateProject(project_ref=ref))
+        # Shared Roles cannot say whose work this is, so the Candidate always links.
+        facts.candidate_projects.append(CandidateProject(project_ref=ref))
         for skill_ref in add_skills(item.skills):
             facts.project_skills.append(
                 ProjectSkill(project_ref=ref, skill_ref=skill_ref)
@@ -252,7 +253,6 @@ def to_parsed_profile(
             Role(
                 local_id=ref,
                 title=role.title,
-                description=role.description,
                 aliases=role.aliases,
             )
         )

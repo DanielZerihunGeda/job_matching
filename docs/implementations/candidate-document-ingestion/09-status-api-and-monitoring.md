@@ -42,7 +42,7 @@ Make every accepted ingestion measurable and supportable through a safe status e
 7. Include request/trace/job IDs, safe resource correlation, method/path or worker role, stage, outcome, stable error, status, retry count, duration, environment, region/instance when applicable, service version, and commit ID.
 8. Define counters for starts, acceptance, rejection categories, stage successes/failures/retries, terminal outcomes, and dependency errors.
 9. Define histograms for request, scan, extraction, LLM, PostgreSQL, Neo4j, and end-to-end latency; gauges for queue depth, oldest job age, active leases, expired leases, and outbox lag.
-10. Propagate trace context from upload into PostgreSQL and all durable attempts. Trace significant external calls without recording request/response bodies or Cypher parameters.
+10. Propagate trace context from upload into PostgreSQL and all durable attempts. Trace significant external calls without recording request/response bodies or Cypher parameters. _Superseded in part by `docs/adr/0003-pipeline-traces-with-payloads-in-langfuse-cloud.md`: with `OBSERVABILITY_CAPTURE_PAYLOADS` on, traces carry masked, truncated stage payloads._
 11. Define safe health/readiness checks for PostgreSQL, ClamAV, LLM reachability policy, and Neo4j/schema readiness, with bounded timeouts.
 12. Define actionable alerts for sustained rejection anomalies, malware detection, queue age/depth, retry spikes, terminal failures, expired leases, LLM/Neo4j outages, and outbox lag.
 13. Keep malware/audit events separate when access or retention differs from operational telemetry.

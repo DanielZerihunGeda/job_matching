@@ -128,12 +128,13 @@ class LLMSettings(ProfileSettings):
     timeout_seconds: float = Field(default=45.0, gt=0)
     validation_retries: int = Field(default=2, ge=0, le=10)
     max_trusted_text_characters: int = Field(default=200_000, ge=1000)
-    prompt_version: str = "resume-parse-v2"
+    prompt_version: str = "resume-parse-v3"
 
     @field_validator("prompt_version", mode="before")
     @classmethod
-    def upgrade_v1(cls, value: str) -> str:
-        return "resume-parse-v2" if value == "resume-parse-v1" else value
+    def upgrade_retired(cls, value: str) -> str:
+        retired = {"resume-parse-v1", "resume-parse-v2"}
+        return "resume-parse-v3" if value in retired else value
 
     max_output_tokens: int = Field(default=8_000, ge=256, le=16_384)
 
@@ -207,7 +208,7 @@ class SearchSettings(BaseSettings):
 
 
 def normalizer_version(levenshtein: float = 0.85, cosine: float = 0.886) -> str:
-    return f"candidate-normalizer-v2-{levenshtein}-{cosine}"
+    return f"candidate-normalizer-v3-{levenshtein}-{cosine}"
 
 
 class Neo4jSettings(ProfileSettings):

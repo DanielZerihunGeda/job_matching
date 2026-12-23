@@ -15,30 +15,16 @@ from job_matching.domain import ErrorCode, IngestionError
 from job_matching.schemas.matching import PlanSignal, SemanticQuery
 from job_matching.tracing import stage
 
-_DOMAIN_LOOKUPS: Final[dict[str, tuple[str, str, str, str]]] = {
-    "skill": ("Skill", "canonicalKey", "name", "normalizedAliases"),
-    "language": ("Language", "canonicalKey", "name", "normalizedAliases"),
-    "certification": ("Certification", "canonicalKey", "name", "normalizedAliases"),
-    "role_title": ("Role", "titleCanonicalKey", "title", "titleNormalizedAliases"),
-    "industry": (
-        "Organization",
-        "industryCanonicalKey",
-        "industry",
-        "industryNormalizedAliases",
-    ),
-    "certification_issuer": (
-        "Certification",
-        "issuerCanonicalKey",
-        "issuer",
-        "issuerNormalizedAliases",
-    ),
-    "country": (
-        "Location",
-        "countryCanonicalKey",
-        "country",
-        "countryNormalizedAliases",
-    ),
-    "city": ("Location", "cityCanonicalKey", "city", "normalizedAliases"),
+_DOMAIN_LOOKUPS: Final[dict[str, tuple[str, str, str, str | None]]] = {
+    "skill": ("Skill", "canonicalKey", "name", "aliases"),
+    "language": ("Language", "canonicalKey", "name", "aliases"),
+    "certification": ("Certification", "canonicalKey", "name", "aliases"),
+    "role_title": ("Role", "canonicalKey", "name", "aliases"),
+    # These are properties of another node, so their aliases come from the catalog.
+    "industry": ("Organization", "industryCanonicalKey", "industry", None),
+    "certification_issuer": ("Certification", "issuerCanonicalKey", "issuer", None),
+    "country": ("Location", "countryCanonicalKey", "country", None),
+    "city": ("Location", "cityCanonicalKey", "city", "aliases"),
 }
 
 ELIGIBLE_CANDIDATES_QUERY: Final = """CYPHER 25
@@ -63,65 +49,44 @@ UNWIND $candidateIds AS requestedId
 MATCH (candidate:Candidate {candidateId: requestedId})
 RETURN candidate.candidateId AS candidateId,
   COLLECT { MATCH (candidate)-[rel:HAS_SKILL]->(skill:Skill)
-            RETURN {key:skill.canonicalKey, normalized:skill.normalizedName,
-                    proficiencyKey:rel.proficiencyCanonicalKey} AS item } AS skills,
+            RETURN {key:skill.canonicalKey,
+                    proficiencyKey:"proficiency:"+toLower(rel.proficiency)} AS item } AS skills,
   COLLECT { MATCH (candidate)-[rel:SPEAKS]->(language:Language)
-            RETURN {key:language.canonicalKey, normalized:language.normalizedName,
-                    proficiencyKey:rel.proficiencyCanonicalKey, native:rel.isNative} AS item } AS languages,
+            RETURN {key:language.canonicalKey,
+                    proficiencyKey:"proficiency:"+toLower(rel.proficiency), native:rel.isNative} AS item } AS languages,
   COLLECT { MATCH (candidate)-[:LOCATED_IN]->(location:Location)
             RETURN {cityKey:location.cityCanonicalKey,
                     countryKey:location.countryCanonicalKey} AS item } AS locations,
   COLLECT { MATCH (candidate)-[:CERTIFIED_IN]->(certification:Certification)
-            RETURN {key:certification.canonicalKey, issuerKey:certification.issuerCanonicalKey,
-                    normalized:certification.normalizedComposite} AS item } AS certifications,
+            RETURN {key:certification.canonicalKey, issuerKey:certification.issuerCanonicalKey} AS item } AS certifications,
   COLLECT { MATCH (candidate)-[rel:HAS_EXPERIENCE_IN]->(role:Role)
             WITH role,collect(DISTINCT rel.engagementType) AS types,
                  sum(rel.tenureYears) AS tenure,count(rel.tenureYears) AS known
-            RETURN {titleKey:role.titleCanonicalKey, normalizedTitle:role.normalizedTitle,
+            RETURN {titleKey:role.canonicalKey, title:role.name,
                     engagementTypes:types,tenureYears:CASE WHEN known>0 THEN tenure END} AS item } AS roles,
-  COLLECT { MATCH (candidate)-[:HAS_EXPERIENCE_IN]->(:Role)-[:AT]->(org:Organization)
+  COLLECT { MATCH (candidate)-[rel:HAS_EXPERIENCE_IN]->(:Role)
+            WITH DISTINCT rel.organizationId AS id
+            MATCH (org:Organization {organizationId: id})
             RETURN {industryKey:org.industryCanonicalKey} AS item } AS industries
 ORDER BY candidateId
 """
 
-EXACT_ROLE_SEMANTIC_QUERY: Final = """CYPHER 25
-UNWIND $candidateIds AS requestedId
-MATCH (candidate:Candidate {candidateId: requestedId})-[:HAS_EXPERIENCE_IN]->(node:Role)
-WHERE node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
-RETURN DISTINCT candidate.candidateId AS candidateId, node.roleId AS nodeId,
-       vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
-ORDER BY candidateId, score DESC, nodeId
-LIMIT $semanticResultLimit
-"""
-
 EXACT_PROJECT_SEMANTIC_QUERY: Final = """CYPHER 25
 UNWIND $candidateIds AS requestedId
-MATCH (candidate:Candidate {candidateId: requestedId})-[:HAS_EXPERIENCE_IN*0..1]->()-[:HAS_PROJECT]->(node:Project)
-WHERE node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
+MATCH (candidate:Candidate {candidateId: requestedId})-[:HAS_PROJECT]->(node:Project)
+WHERE node.embeddingModel = $embeddingModel AND size(node.embedding) = $embeddingDimensions
 RETURN DISTINCT candidate.candidateId AS candidateId, node.projectId AS nodeId,
        vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
 ORDER BY candidateId, score DESC, nodeId
 LIMIT $semanticResultLimit
 """
 
-ANN_ROLE_SEMANTIC_QUERY: Final = """CYPHER 25
-CALL db.index.vector.queryNodes('role_embedding_vector_idx', $annTopK, $queryEmbedding)
-YIELD node, score AS annScore
-MATCH (candidate:Candidate)-[:HAS_EXPERIENCE_IN]->(node)
-WHERE candidate.candidateId IN $candidateIds
-  AND node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
-WITH candidate, node, vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
-RETURN DISTINCT candidate.candidateId AS candidateId, node.roleId AS nodeId, score
-ORDER BY score DESC, candidateId, nodeId
-LIMIT $semanticResultLimit
-"""
-
 ANN_PROJECT_SEMANTIC_QUERY: Final = """CYPHER 25
 CALL db.index.vector.queryNodes('project_embedding_vector_idx', $annTopK, $queryEmbedding)
 YIELD node, score AS annScore
-MATCH (candidate:Candidate)-[:HAS_EXPERIENCE_IN*0..1]->()-[:HAS_PROJECT]->(node)
+MATCH (candidate:Candidate)-[:HAS_PROJECT]->(node)
 WHERE candidate.candidateId IN $candidateIds
-  AND node.embeddingModel = $embeddingModel AND node.embeddingDimension = $embeddingDimensions
+  AND node.embeddingModel = $embeddingModel AND size(node.embedding) = $embeddingDimensions
 WITH candidate, node, vector.similarity.cosine(node.embedding, $queryEmbedding) AS score
 RETURN DISTINCT candidate.candidateId AS candidateId, node.projectId AS nodeId, score
 ORDER BY score DESC, candidateId, nodeId
@@ -160,7 +125,11 @@ class CandidateMatchRepository:
     ) -> AliasResolution:
         """Resolve a JD value against canonical names and aliases stored in Neo4j."""
 
-        from job_matching.services.aliases import AliasResolution, ResolutionMethod
+        from job_matching.services.aliases import (
+            AliasResolution,
+            ResolutionMethod,
+            get_default_alias_resolver,
+        )
         from job_matching.services.normalization import (
             levenshtein_similarity,
             normalize_text,
@@ -168,8 +137,6 @@ class CandidateMatchRepository:
 
         definition = _DOMAIN_LOOKUPS.get(domain)
         if domain == "employment_type":
-            from job_matching.services.aliases import get_default_alias_resolver
-
             return (
                 get_default_alias_resolver()
                 .resolve("employment_type", observed_value)
@@ -189,6 +156,7 @@ class CandidateMatchRepository:
                 normalizer_version=self.settings.normalizer_version,
             )
         label, key_property, name_property, aliases_property = definition
+        aliases_value = f"n.{aliases_property}" if aliases_property else "null"
         with stage("neo4j.alias_lookup", kind="retriever") as lookup:
             lookup.input(
                 {
@@ -202,7 +170,7 @@ class CandidateMatchRepository:
                     LiteralString,
                     f"CYPHER 25 MATCH (n:{label}) WHERE n.{key_property} IS NOT NULL "
                     f"RETURN DISTINCT n.{key_property} AS canonicalKey,n.{name_property} AS name,"
-                    f"coalesce(n.{aliases_property},[]) AS normalizedAliases "
+                    f"coalesce({aliases_value},[]) AS aliases "
                     "ORDER BY canonicalKey LIMIT 10000",
                 )
             )
@@ -211,13 +179,15 @@ class CandidateMatchRepository:
         normalized_canonical = (
             normalize_text(canonical_name) if canonical_name else None
         )
+        catalog = get_default_alias_resolver()
         candidates: dict[str, tuple[str, float, str]] = {}
         for record in result.records:
             key, name = str(record["canonicalKey"]), str(record["name"])
-            values = {
-                normalize_text(name),
-                *(str(v) for v in record["normalizedAliases"]),
-            }
+            aliases = {normalize_text(str(value)) for value in record["aliases"]}
+            if aliases_property is None:
+                entry = catalog.exact_entry(domain, name)
+                aliases |= {normalize_text(v) for v in (entry.aliases if entry else [])}
+            values = {normalize_text(name), *aliases}
             exact = normalized_observed in values or (
                 normalized_canonical is not None
                 and normalized_canonical == normalize_text(name)
@@ -235,7 +205,7 @@ class CandidateMatchRepository:
             )
             method = (
                 "alias"
-                if normalized_observed in set(record["normalizedAliases"])
+                if normalized_observed in aliases
                 else "canonical"
             )
             if not exact:
@@ -301,10 +271,10 @@ class CandidateMatchRepository:
     async def ensure_vector_indexes(self, dimensions: int) -> None:
         result = await self.connector.execute_read(
             "CYPHER 25 SHOW VECTOR INDEXES YIELD name,state,options "
-            "WHERE name IN ['role_embedding_vector_idx','project_embedding_vector_idx'] "
-            "RETURN name,state,options ORDER BY name LIMIT 2"
+            "WHERE name = 'project_embedding_vector_idx' "
+            "RETURN name,state,options LIMIT 1"
         )
-        expected = {"role_embedding_vector_idx", "project_embedding_vector_idx"}
+        expected = {"project_embedding_vector_idx"}
         found: set[str] = set()
         for record in result.records:
             found.add(str(record["name"]))
@@ -337,9 +307,7 @@ class CandidateMatchRepository:
                 {"countryKeys": [], "cityKeys": [], "candidateSetLimit": 10},
             ),
             "facts": (CANDIDATE_FACTS_QUERY, {"candidateIds": []}),
-            "exact_role": (EXACT_ROLE_SEMANTIC_QUERY, common),
             "exact_project": (EXACT_PROJECT_SEMANTIC_QUERY, common),
-            "ann_role": (ANN_ROLE_SEMANTIC_QUERY, common),
             "ann_project": (ANN_PROJECT_SEMANTIC_QUERY, common),
         }
         plans: dict[str, set[str]] = {}
@@ -403,12 +371,9 @@ class CandidateMatchRepository:
         ann_top_k: int,
         result_limit: int,
     ) -> dict[str, float]:
-        if query.target == "role":
-            statement = EXACT_ROLE_SEMANTIC_QUERY if exact else ANN_ROLE_SEMANTIC_QUERY
-        else:
-            statement = (
-                EXACT_PROJECT_SEMANTIC_QUERY if exact else ANN_PROJECT_SEMANTIC_QUERY
-            )
+        statement = (
+            EXACT_PROJECT_SEMANTIC_QUERY if exact else ANN_PROJECT_SEMANTIC_QUERY
+        )
         result = await self.connector.execute_read(
             statement,
             {
@@ -430,7 +395,6 @@ class CandidateMatchRepository:
 
 __all__ = [
     "ANN_PROJECT_SEMANTIC_QUERY",
-    "ANN_ROLE_SEMANTIC_QUERY",
     "CANDIDATE_FACTS_QUERY",
     "ELIGIBLE_CANDIDATES_QUERY",
     "CandidateFacts",

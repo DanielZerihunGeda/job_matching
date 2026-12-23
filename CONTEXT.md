@@ -57,6 +57,12 @@ A Candidate whose profile exists but who cannot receive an Alert Delivery —
 because they blocked the bot or never initiated contact with it.
 _Avoid_: Bounced, inactive, unsubscribed
 
+**Criterion**:
+One thing the input text asks for in a Candidate, quoted from that text: a skill, a
+role, a place, a number of years, or a kind of work. Text with no Criterion cannot be
+searched.
+_Avoid_: Filter, keyword
+
 **Provisional Plan**:
 A search plan in which a mandatory requirement could not be resolved. Acceptable
 to show a Recruiter, never a basis for a Job Alert.

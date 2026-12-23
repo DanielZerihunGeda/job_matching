@@ -97,7 +97,7 @@ RawRequirement = Annotated[
 
 
 class SemanticRequirement(RequirementFields):
-    requirement_type: Literal["role_meaning", "project_meaning"]
+    requirement_type: Literal["project_meaning"]
     query: str = Field(min_length=1, max_length=2_000)
 
 
@@ -174,7 +174,6 @@ class PlanSignal(MatchModel):
 
 class SemanticQuery(MatchModel):
     signal_id: str = Field(min_length=1, max_length=128)
-    target: Literal["role", "project"]
     query: str = Field(min_length=1, max_length=2_000)
     strength: RequirementStrength
     weight: float = Field(gt=0, le=10)

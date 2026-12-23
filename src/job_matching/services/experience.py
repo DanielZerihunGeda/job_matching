@@ -3,31 +3,30 @@
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid5
 
-from job_matching.schemas.profile import CandidateRole, ParsedProfile, Project, Role
-from job_matching.services.aliases import AliasResolver
-from job_matching.services.graph_resolution import Node, conventional_aliases, key_for
-from job_matching.services.normalization import best_match, role_title_key
+from job_matching.schemas.profile import CandidateRole, ParsedProfile
+from job_matching.services.graph_resolution import Node
+from job_matching.services.normalization import normalize_text, role_title_key
 from job_matching.tracing import stage
 
-# Ownership also covers roles retained after dropping all their invalid periods.
-READ_ROLES = """CYPHER 25
-MATCH (r:Role {candidateId:$owner})
-OPTIONAL MATCH (r)-[:AT]->(o:Organization)
-OPTIONAL MATCH (:Candidate)-[p:HAS_EXPERIENCE_IN]->(r)
-RETURN r.roleId AS id,r.title AS title,r.normalizedTitle AS normalizedTitle,
-       r.titleAliases AS aliases,r.titleCanonicalKey AS titleKey,o.organizationId AS org,
-       collect(p{.from,.to,.seniority,.engagementType,.isCurrent,edge:elementId(p)}) AS periods"""
+READ_PERIODS = """CYPHER 25
+MATCH (:Candidate {candidateId:$owner})-[p:HAS_EXPERIENCE_IN]->(r:Role)
+RETURN r.roleId AS role,p{.organizationId,.from,.to,.seniority,.engagementType,.isCurrent,
+       edge:elementId(p)} AS period"""
 
+# Neo4j reports cosine as (1 + cosine) / 2; the threshold is a raw cosine.
+FIND_PROJECTS = """CYPHER 25
+MATCH (p:Project {projectId:$id})
+RETURN p.projectId AS id,p.name AS name,1.0 AS cosine
+UNION ALL
+CALL db.index.vector.queryNodes('project_embedding_vector_idx',$limit,$embedding) YIELD node
+WHERE node.embeddingModel=$model AND node.projectId<>$id
+RETURN node.projectId AS id,node.name AS name,
+       2*vector.similarity.cosine(node.embedding,$embedding)-1 AS cosine"""
 
-def embedding(item: Role | Project) -> Node:
-    return {
-        "description": item.description,
-        "embedding": item.embedding,
-        "embeddingModel": item.embedding_model,
-        "embeddingDimension": len(item.embedding) if item.embedding else None,
-    }
+FIND_PROJECT_BY_NAME = """CYPHER 25
+MATCH (p:Project {projectId:$id}) RETURN p.projectId AS id,p.name AS name,1.0 AS cosine"""
 
 
 def _month(value: date) -> int:
@@ -55,9 +54,11 @@ def _merge_period(
     period: CandidateRole,
     level: str | None,
     role_id: str,
+    organization_id: str | None,
     obsolete: list[str],
 ) -> None:
     row = {
+        "organizationId": organization_id,
         "from": period.from_date,
         "to": period.to_date,
         "isCurrent": period.is_current,
@@ -107,138 +108,51 @@ class ProjectionContext:
     params: dict[str, Any]
 
 
-async def resolve_roles(
-    context: ProjectionContext,
-    catalog: AliasResolver,
-    threshold: float,
-) -> None:
+async def resolve_periods(context: ProjectionContext) -> None:
+    """Attach this Candidate's stretches to shared Roles, one Organization at a time."""
     profile, refs, params = context.profile, context.refs, context.params
-    owner = str(profile.candidate.candidate_id)
-    result = await context.tx.run(READ_ROLES, owner=owner)
-    roles = {r["id"]: dict(r) async for r in result}
-    for role in roles.values():
-        for period in role["periods"]:
-            for field in ("from", "to"):
-                if period[field] is not None:
-                    period[field] = period[field].to_native()
+    result = await context.tx.run(
+        READ_PERIODS, owner=str(profile.candidate.candidate_id)
+    )
+    held: dict[tuple[str, str | None], list[Node]] = {}
+    async for record in result:
+        period = dict(record["period"])
+        for field in ("from", "to"):
+            if period[field] is not None:
+                period[field] = period[field].to_native()
+        held.setdefault((record["role"], period["organizationId"]), []).append(period)
     organizations = {
         r.role_ref: refs["Organization"][r.organization_ref]
         for r in profile.role_organizations
     }
-    writes: dict[str, Node] = {}
-    refs["Role"] = {}
     for item in profile.roles:
-        org = organizations.get(item.local_id)
-        title, level = role_title_key(item.title)
-        entry = catalog.exact_entry("role_title", title)
-        display = (
-            entry.display
-            if entry
-            else item.title
-            if not level
-            else " ".join(
-                word.upper() if word in {"ai", "ml", "qa", "vp"} else word.capitalize()
-                for word in title.split()
-            )
-        )
-        normalized = role_title_key(display)[0]
-        compared = []
-        with stage("neo4j.role_resolution") as call:
-            call.input(
-                {
-                    "title": item.title,
-                    "normalized": normalized,
-                    "seniority": level,
-                    "organizationId": org,
-                    "threshold": threshold,
-                }
-            )
-            chosen, score = best_match(
-                normalized,
-                (
-                    (
-                        k,
-                        v["normalizedTitle"],
-                        [role_title_key(a)[0] for a in v["aliases"]],
-                    )
-                    for k, v in roles.items()
-                    if v["org"] == org
-                ),
-                threshold,
-                comparisons=compared,
-            )
-            role_id = chosen or str(uuid4())
-            role = roles.setdefault(
-                role_id,
-                {
-                    "org": org,
-                    "title": display,
-                    "titleKey": entry.key
-                    if entry
-                    else key_for("role-title", normalized),
-                    "normalizedTitle": normalized,
-                    "aliases": [],
-                    "periods": [],
-                },
-            )
-            aliases = role["aliases"] + item.aliases + (entry.aliases if entry else [])
-            role["aliases"], keys = conventional_aliases(
-                role["title"], aliases, threshold
-            )
-            refs["Role"][item.local_id] = role_id
-            writes[role_id] = {
-                "roleId": role_id,
-                "organizationId": org,
-                "title": role["title"],
-                "normalizedTitle": role["normalizedTitle"],
-                "titleCanonicalKey": role["titleKey"],
-                "props": {
-                    **embedding(item),
-                    "candidateId": owner,
-                    "resolutionMethod": "levenshtein",
-                    "resolutionThreshold": threshold,
-                    "resolutionScore": score,
-                    "titleAliases": role["aliases"],
-                    "titleNormalizedAliases": keys,
-                },
-            }
-            call.output(
-                {
-                    "decision": "reused" if chosen else "created",
-                    "roleId": role_id,
-                    "score": score,
-                    "threshold": threshold,
-                    "compared": compared,
-                }
-            )
+        role_id, org = refs["Role"][item.local_id], organizations.get(item.local_id)
+        level = role_title_key(item.title)[1]
         for period in profile.candidate_roles:
             if period.role_ref == item.local_id:
                 _merge_period(
-                    role["periods"], period, level, role_id, params["obsolete"]
+                    held.setdefault((role_id, org), []),
+                    period,
+                    level,
+                    role_id,
+                    org,
+                    params["obsolete"],
                 )
-    params["roles"] = list(writes.values())
-    for role_id, role in roles.items():
-        for period in role["periods"]:
+    for (role_id, _), periods in held.items():
+        for period in periods:
             if period.pop("dirty", False):
                 edge = period.pop("edge", None)
                 params["periods"].append(
                     {"roleId": role_id, "edge": edge, "props": period}
                 )
+    params["roleOrganizations"] = [
+        {"roleId": refs["Role"][ref], "organizationId": org}
+        for ref, org in organizations.items()
+    ]
     params["roleSkills"] = [
-        {
-            "roleId": refs["Role"][r.role_ref],
-            "skillId": refs["Skill"][r.skill_ref],
-            "primary": r.is_primary,
-        }
+        {"roleId": refs["Role"][r.role_ref], "skillId": refs["Skill"][r.skill_ref]}
         for r in profile.role_skills
     ]
-
-
-READ_PROJECTS = """CYPHER 25
-MATCH (p:Project {candidateId:$owner})
-OPTIONAL MATCH (source)-[:HAS_PROJECT]->(p)
-RETURN p.projectId AS id,p.name AS name,p.embedding AS embedding,p.embeddingModel AS model,
-       p.embeddingDimension AS dimension,collect(coalesce(source.roleId,source.candidateId)) AS sources"""
 
 
 def _cosine(left: list[float], right: list[float]) -> float:
@@ -249,19 +163,16 @@ def _cosine(left: list[float], right: list[float]) -> float:
 
 
 async def resolve_projects(
-    context: ProjectionContext,
-    threshold: float,
+    context: ProjectionContext, threshold: float, limit: int
 ) -> None:
+    """Reuse a shared capability by name, then by meaning, or create it."""
     from job_matching.services.embeddings import project_embedding_text
 
     profile, refs, params = context.profile, context.refs, context.params
-    owner = str(profile.candidate.candidate_id)
-    result = await context.tx.run(READ_PROJECTS, owner=owner)
-    projects = {r["id"]: dict(r) async for r in result}
-    writes: dict[str, Node] = {}
-    ids = {}
-    standalone = {r.project_ref for r in profile.candidate_projects}
+    created: dict[str, Node] = {}
+    ids: dict[str, str] = {}
     for item in profile.projects:
+        own_id = str(uuid5(NAMESPACE_URL, "Project:" + normalize_text(item.name)))
         with stage("neo4j.project_resolution") as call:
             call.input(
                 {
@@ -270,82 +181,65 @@ async def resolve_projects(
                     "threshold": threshold,
                 }
             )
-            compared: list[Node] = []
-            if item.embedding:
-                for node_id, node in projects.items():
-                    if node["model"] == item.embedding_model and node[
-                        "dimension"
-                    ] == len(item.embedding):
-                        compared.append(
-                            {
-                                "id": node_id,
-                                "name": node["name"],
-                                "cosine": _cosine(item.embedding, node["embedding"]),
-                            }
-                        )
+            result = await context.tx.run(
+                FIND_PROJECTS if item.embedding else FIND_PROJECT_BY_NAME,
+                id=own_id,
+                embedding=item.embedding,
+                model=item.embedding_model,
+                limit=limit,
+            )
+            compared = [dict(record) async for record in result]
+            # The index does not hold projects created earlier in this CV.
+            for node_id, node in created.items():
+                if node_id == own_id:
+                    cosine = 1.0
+                elif item.embedding and node["embeddingModel"] == item.embedding_model:
+                    cosine = _cosine(item.embedding, node["embedding"])
+                else:
+                    continue
+                compared.append({"id": node_id, "name": node["name"], "cosine": cosine})
+            same_name = any(row["id"] == own_id for row in compared)
             best = min(
                 compared, key=lambda row: (-row["cosine"], row["id"]), default=None
             )
-            reuse = best is not None and best["cosine"] >= threshold
-            project_id = best["id"] if best and reuse else str(uuid4())
-            ids[item.local_id] = project_id
-            sources = {
-                refs["Role"][r.role_ref]
-                for r in profile.role_projects
-                if r.project_ref == item.local_id
-            }
-            if item.local_id in standalone:
-                sources.add(owner)
-            existing = set(projects.get(project_id, {}).get("sources", []))
-            added = sorted(sources - existing)
-            projects[project_id] = {
-                "name": item.name,
-                "model": item.embedding_model,
-                "embedding": item.embedding,
-                "dimension": len(item.embedding or []),
-                "sources": sources | existing,
-            }
-            writes[project_id] = {
-                "projectId": project_id,
-                "props": {
-                    **embedding(item),
-                    "candidateId": owner,
-                    "resolutionMethod": "cosine",
-                    "resolutionThreshold": threshold,
-                    "resolutionScore": best["cosine"] if best else 0.0,
+            if same_name:
+                project_id, method = own_id, "name"
+            elif best and best["cosine"] >= threshold:
+                project_id, method = best["id"], "cosine"
+            else:
+                project_id, method = own_id, "created"
+                created[own_id] = {
+                    "projectId": own_id,
                     "name": item.name,
-                    "projectType": item.project_type,
-                    "startDate": item.start_date,
-                    "endDate": item.end_date,
-                },
-            }
-            for source in added:
-                if source == owner:
-                    params["candidateProjects"].append(project_id)
-                else:
-                    params["roleProjects"].append(
-                        {"roleId": source, "projectId": project_id}
-                    )
-            decision = {
-                "label": "Project",
-                "observed": item.name,
-                "decision": "reused" if reuse else "created",
-                "projectId": project_id,
-                "threshold": threshold,
-                "score": best["cosine"] if best else 0.0,
-                "compared": compared,
-                "addedSources": added,
-            }
-            call.output(decision)
-            with stage("neo4j.entity_resolution") as entity:
-                entity.input({"label": "Project", "name": item.name})
-                entity.output(decision)
-    params["projects"] = list(writes.values())
+                    "description": item.description,
+                    "embedding": item.embedding,
+                    "embeddingModel": item.embedding_model,
+                }
+            ids[item.local_id] = project_id
+            call.output(
+                {
+                    "label": "Project",
+                    "observed": item.name,
+                    "decision": "created" if method == "created" else "reused",
+                    "method": method,
+                    "projectId": project_id,
+                    "threshold": threshold,
+                    "score": best["cosine"] if best else 0.0,
+                    "compared": compared,
+                    "roles": [
+                        refs["Role"][r.role_ref]
+                        for r in profile.role_projects
+                        if r.project_ref == item.local_id
+                    ],
+                }
+            )
+    params["projects"] = list(created.values())
+    params["candidateProjects"] = sorted(set(ids.values()))
+    params["roleProjects"] = [
+        {"roleId": refs["Role"][r.role_ref], "projectId": ids[r.project_ref]}
+        for r in profile.role_projects
+    ]
     params["projectSkills"] = [
-        {
-            "projectId": ids[r.project_ref],
-            "skillId": refs["Skill"][r.skill_ref],
-            "primary": r.is_primary,
-        }
+        {"projectId": ids[r.project_ref], "skillId": refs["Skill"][r.skill_ref]}
         for r in profile.project_skills
     ]

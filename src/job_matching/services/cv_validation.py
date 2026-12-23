@@ -20,6 +20,22 @@ from job_matching.services.aliases import get_default_alias_resolver
 from job_matching.services.normalization import normalize_text
 
 
+# Words CVs use where an employer would go when there was none.
+_NO_EMPLOYER = {
+    "independent",
+    "freelance",
+    "freelancer",
+    "self employed",
+    "various clients",
+    "n a",
+}
+
+
+def _names_employer(value: Any) -> bool:
+    name = value.get("name") if isinstance(value, dict) else value
+    return bool(name) and normalize_text(str(name)) not in _NO_EMPLOYER
+
+
 def envelope_errors(payload: Any, version: str) -> tuple[str, ...]:
     errors = []
     if not isinstance(payload, dict) or payload.get("schema_version") != version:
@@ -47,6 +63,8 @@ class CVValidator:
             "projects.skills": 1000,
         }
         self.skills: set[str] = set()
+        # Work found under an entry that turned out not to be a job.
+        self.unheld: list[Any] = []
 
     def drop(self, path: str, reason: str) -> None:
         self.warnings.append(f"{path}: {reason}")
@@ -91,7 +109,14 @@ class CVValidator:
                 }
                 item = self.item(model, header, here)
                 if isinstance(item, CVRole):
-                    if raw.get("organization") is not None:
+                    employed = _names_employer(raw.get("organization"))
+                    if not employed and not raw.get("periods"):
+                        # A headline or a listed project, not a job that was held.
+                        self.drop(here, "expected an employer or dates")
+                        if isinstance(raw.get("projects"), list):
+                            self.unheld.extend(raw["projects"])
+                        continue
+                    if employed:
                         item.organization = self.item(
                             CVOrganization, raw["organization"], here + ".organization"
                         )
@@ -150,12 +175,16 @@ class CVValidator:
                 else:
                     self.drop("location.country", "expected a recognized country")
                     location = None
+        roles = self.children(payload, "", "", "roles", CVRole)
+        if self.unheld and not payload.get("projects"):
+            # With a projects section present, these repeat its entries.
+            payload = {**payload, "projects": self.unheld}
         return CVExtraction(
             schema_version=payload["schema_version"],
             candidate=candidate,
             location=location,
             skills=self.children(payload, "", "", "skills", CVSkill),
-            roles=self.children(payload, "", "", "roles", CVRole),
+            roles=roles,
             projects=self.children(payload, "", "", "projects", CVProject),
             languages=self.children(payload, "", "", "languages", CVLanguage),
             certifications=self.children(

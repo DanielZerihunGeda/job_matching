@@ -93,7 +93,8 @@ def role_title_key(title: str) -> tuple[str, str | None]:
     for word in words:
         if word in _LEVELS:
             level = word
-        else:
+        # How someone was engaged belongs to the period, not to the role.
+        elif word != "freelance":
             kept.append(word)
     return " ".join(kept) or normalize_text(title), level
 

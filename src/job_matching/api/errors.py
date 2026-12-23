@@ -91,7 +91,9 @@ async def http_error_handler(request: Request, exc: HTTPException) -> JSONRespon
         )
     )
     return JSONResponse(
-        status_code=exc.status_code, content=body.model_dump(by_alias=True, mode="json")
+        status_code=exc.status_code,
+        content=body.model_dump(by_alias=True, mode="json"),
+        headers=exc.headers,
     )
 
 

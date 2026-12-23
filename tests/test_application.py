@@ -25,6 +25,29 @@ class ApplicationTests(unittest.TestCase):
         self.assertIsNone(application.docs_url)
         self.assertIsNone(application.openapi_url)
 
+    def test_swagger_uses_bearer_auth_for_protected_operations(self) -> None:
+        schema = create_app(Settings(environment="testing")).openapi()
+        bearer = schema["components"]["securitySchemes"]["HTTPBearer"]
+        self.assertEqual((bearer["type"], bearer["scheme"]), ("http", "bearer"))
+        for path, methods in schema["paths"].items():
+            for operation in methods.values():
+                if path == "/api/v1/health/live":
+                    self.assertNotIn("security", operation)
+                    continue
+                self.assertEqual(operation["security"], [{"HTTPBearer": []}])
+                for parameter in operation.get("parameters", []):
+                    self.assertNotEqual(parameter["name"].lower(), "authorization")
+
+    def test_swagger_upload_form_uses_the_wire_field_names(self) -> None:
+        schema = create_app(Settings(environment="testing")).openapi()
+        upload = schema["paths"]["/api/v1/candidate-ingestions"]["post"]
+        form = upload["requestBody"]["content"]["multipart/form-data"]["schema"]
+        body = schema["components"]["schemas"][form["$ref"].split("/")[-1]]
+        self.assertEqual(
+            set(body["required"]), {"document", "telegramId", "sourceMessageId"}
+        )
+        self.assertEqual(body["properties"]["document"]["format"], "binary")
+
     def test_application_composes_ingestion_and_health_contracts(self) -> None:
         application = create_app(Settings(environment="testing"))
 

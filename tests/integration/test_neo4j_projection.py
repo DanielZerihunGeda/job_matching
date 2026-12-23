@@ -43,29 +43,23 @@ async def test_projection_replay_has_one_candidate_and_no_document_chunk_nodes()
         await CandidateGraphSchema(connector, EmbeddingSettings().dimensions).apply()
         candidate_id, document_id, snapshot_id = uuid4(), uuid4(), uuid4()
         telegram_id = candidate_id.int % 8_000_000_000_000_000_000
+        payload = minimal_payload()
+        payload["projects"][0]["name"] = f"Capability {uuid4().hex}"
         profile = ParsedProfile.from_facts(
-            ProfileFacts.model_validate(minimal_payload()),
+            ProfileFacts.model_validate(payload),
             candidate_id=candidate_id,
             telegram_id=telegram_id,
             document_id=document_id,
         )
         vector = [0.0] * 1535 + [1.0]
+        model = f"model-{uuid4().hex}"
         profile = profile.model_copy(
             update={
-                "roles": [
-                    item.model_copy(
-                        update={
-                            "embedding": vector,
-                            "embedding_model": "text-embedding-3-small",
-                        }
-                    )
-                    for item in profile.roles
-                ],
                 "projects": [
                     item.model_copy(
                         update={
                             "embedding": vector,
-                            "embedding_model": "text-embedding-3-small",
+                            "embedding_model": model,
                         }
                     )
                     for item in profile.projects
@@ -76,7 +70,6 @@ async def test_projection_replay_has_one_candidate_and_no_document_chunk_nodes()
         await projector.explain(
             profile,
             snapshot_id=snapshot_id,
-            projection_version="candidate-profile-v2",
         )
         await projector.project(
             profile, snapshot_id=snapshot_id, projection_version="candidate-profile-v2"
@@ -93,22 +86,24 @@ async def test_projection_replay_has_one_candidate_and_no_document_chunk_nodes()
         embedding_result = await connector.execute_read(
             "CYPHER 25 MATCH (c:Candidate {telegramId:$telegramId})-[:HAS_EXPERIENCE_IN]->(r:Role) "
             "MATCH (c)-[:HAS_PROJECT]->(p:Project) "
-            "RETURN size(r.embedding) AS roleDimensions, r.embeddingModel AS roleModel, "
+            "RETURN keys(r) AS roleKeys, "
             "size(p.embedding) AS projectDimensions, p.embeddingModel AS projectModel LIMIT 1",
             {"telegramId": telegram_id},
         )
         embedding_record = embedding_result.records[0]
-        assert embedding_record["roleDimensions"] == 1536
+        assert set(embedding_record["roleKeys"]) == {
+            "roleId",
+            "name",
+            "canonicalKey",
+            "aliases",
+        }
         assert embedding_record["projectDimensions"] == 1536
-        assert embedding_record["roleModel"] == "text-embedding-3-small"
-        assert embedding_record["projectModel"] == "text-embedding-3-small"
+        assert embedding_record["projectModel"] == model
         index_result = await connector.execute_read(
             "CYPHER 25 SHOW VECTOR INDEXES YIELD name,state,options "
-            "WHERE name IN ['role_embedding_vector_idx','project_embedding_vector_idx'] "
             "RETURN name,state,options"
         )
         assert {record["name"] for record in index_result.records} == {
-            "role_embedding_vector_idx",
             "project_embedding_vector_idx",
         }
         assert all(record["state"] == "ONLINE" for record in index_result.records)
@@ -117,8 +112,7 @@ async def test_projection_replay_has_one_candidate_and_no_document_chunk_nodes()
             for record in index_result.records
         )
         semantic_query = SemanticQuery(
-            signalId="role-semantic",
-            target="role",
+            signalId="project-semantic",
             query="synthetic engineering",
             sourceText="synthetic engineering",
             strength="preferred",
@@ -126,21 +120,19 @@ async def test_projection_replay_has_one_candidate_and_no_document_chunk_nodes()
         )
         repository = CandidateMatchRepository(connector, candidate_set_limit=100)
         explained = await repository.explain(
-            vector, embedding_model="text-embedding-3-small"
+            vector, embedding_model=model
         )
         assert set(explained) == {
             "eligible",
             "facts",
-            "exact_role",
             "exact_project",
-            "ann_role",
             "ann_project",
         }
         exact_scores = await repository.semantic_scores(
             semantic_query,
             vector,
             [str(candidate_id)],
-            embedding_model="text-embedding-3-small",
+            embedding_model=model,
             embedding_dimensions=1536,
             exact=True,
             ann_top_k=10,
@@ -150,7 +142,7 @@ async def test_projection_replay_has_one_candidate_and_no_document_chunk_nodes()
             semantic_query,
             vector,
             [str(candidate_id)],
-            embedding_model="text-embedding-3-small",
+            embedding_model=model,
             embedding_dimensions=1536,
             exact=False,
             ann_top_k=100,
@@ -210,11 +202,10 @@ async def test_alias_reuse_repeatable_search_and_no_search_writes() -> None:
         assert alias_count.records[0]["count"] == 1
         alias_properties = await connector.execute_read(
             "CYPHER 25 MATCH (skill:Skill {canonicalKey:$key}) "
-            "RETURN skill.aliases AS aliases,skill.normalizedAliases AS normalizedAliases LIMIT 1",
+            "RETURN skill.aliases AS aliases LIMIT 1",
             {"key": "skill:javascript"},
         )
         assert alias_properties.records[0]["aliases"] == ["js"]
-        assert alias_properties.records[0]["normalizedAliases"] == ["js"]
 
         suffix = uuid4().hex
         novel_canonical = f"Quantum Flux {suffix}"
@@ -240,14 +231,11 @@ async def test_alias_reuse_repeatable_search_and_no_search_writes() -> None:
             )
         novel = await connector.execute_read(
             "CYPHER 25 MATCH (skill:Skill {canonicalKey:$key}) "
-            "RETURN count(skill) AS count,skill.aliases AS aliases,skill.normalizedAliases AS normalizedAliases LIMIT 1",
+            "RETURN count(skill) AS count,skill.aliases AS aliases LIMIT 1",
             {"key": novel_key},
         )
         assert novel.records[0]["count"] == 1
         assert novel.records[0]["aliases"] == observations
-        assert novel.records[0]["normalizedAliases"] == [
-            value.lower().replace("-", " ") for value in observations
-        ]
 
         raw = RawSearchIntent.model_validate(
             {
@@ -271,8 +259,8 @@ async def test_alias_reuse_repeatable_search_and_no_search_writes() -> None:
         repository = CandidateMatchRepository(connector, candidate_set_limit=10_000)
         shared_alias = f"ambiguous-{uuid4().hex}"
         await connector.execute_write(
-            "CYPHER 25 CREATE (:Skill {skillId:$one,canonicalKey:$oneKey,name:'One',normalizedName:'one',aliases:[$alias],normalizedAliases:[$alias]}) "
-            "CREATE (:Skill {skillId:$two,canonicalKey:$twoKey,name:'Two',normalizedName:'two',aliases:[$alias],normalizedAliases:[$alias]})",
+            "CYPHER 25 CREATE (:Skill {skillId:$one,canonicalKey:$oneKey,name:'One',aliases:[$alias]}) "
+            "CREATE (:Skill {skillId:$two,canonicalKey:$twoKey,name:'Two',aliases:[$alias]})",
             {
                 "one": str(uuid4()),
                 "two": str(uuid4()),
@@ -397,7 +385,7 @@ async def test_match_trace_includes_rejected_and_limit_cut_candidates():
         skill = "GraphSkill" + uuid4().hex[:16]
         ids = [str(uuid4()) for _ in range(3)]
         await connector.execute_write(
-            "CYPHER 25 CREATE (s:Skill {name:$skill,normalizedName:toLower($skill),canonicalKey:$skill,skillId:$skill}) "
+            "CYPHER 25 CREATE (s:Skill {name:$skill,canonicalKey:$skill,skillId:$skill}) "
             "WITH s UNWIND $ids AS id CREATE (c:Candidate {candidateId:id}) "
             "FOREACH (_ IN CASE WHEN id<>$excluded THEN [1] ELSE [] END | CREATE (c)-[:HAS_SKILL]->(s))",
             {"ids": ids, "excluded": ids[-1], "skill": skill},
@@ -419,7 +407,7 @@ async def test_match_trace_includes_rejected_and_limit_cut_candidates():
                 ],
                 [
                     {
-                        "requirementType": "role_meaning",
+                        "requirementType": "project_meaning",
                         "query": "engineering",
                         "sourceText": "engineering",
                         "strength": "preferred",
@@ -683,13 +671,18 @@ async def test_role_reuse_periods_promotion_and_evidence(graph):
         )
         await projector.project(profile, snapshot_id=uuid4(), projection_version="v2")
     rows = await connector.execute_read(
-        """CYPHER 25 MATCH (c:Candidate)-[p:HAS_EXPERIENCE_IN]->(r:Role)-[:AT]->(o:Organization)
-        WHERE c.candidateId IN $ids RETURN o.name AS org,count(DISTINCT o) AS orgs,count(DISTINCT r) AS roles,count(p) AS periods,collect(p.seniority) AS levels ORDER BY org""",
-        {"ids": [str(a), str(b)]},
+        """CYPHER 25 MATCH (c:Candidate)-[p:HAS_EXPERIENCE_IN]->(r:Role)
+        MATCH (o:Organization {organizationId:p.organizationId})
+        WHERE c.candidateId IN $ids AND EXISTS { (r)-[:AT]->(o) }
+        RETURN c.candidateId=$a AS first,o.name AS org,collect(DISTINCT r.name) AS roles,
+               count(p) AS periods,collect(p.seniority) AS levels ORDER BY org,first DESC""",
+        {"ids": [str(a), str(b)], "a": str(a)},
     )
+    title = ["Machine Learning Engineer"]
     assert [r.data() for r in rows.records] == [
-        {"org": "Ease Engineering", "orgs": 1, "roles": 1, "periods": 1, "levels": []},
-        {"org": "Upwork", "orgs": 1, "roles": 2, "periods": 4, "levels": ["senior"]},
+        {"first": True, "org": "Ease Engineering", "roles": title, "periods": 1, "levels": []},
+        {"first": True, "org": "Upwork", "roles": title, "periods": 3, "levels": ["senior"]},
+        {"first": False, "org": "Upwork", "roles": title, "periods": 1, "levels": []},
     ]
     rows = await connector.execute_read(
         "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[s:HAS_SKILL]->() RETURN s.evidence AS evidence",
@@ -698,44 +691,242 @@ async def test_role_reuse_periods_promotion_and_evidence(graph):
     assert rows.records[0]["evidence"] == "stated"
 
 
+def vector(*head):
+    return [float(value) for value in head] + [0.0] * (1536 - len(head))
+
+
+def project_profile(
+    owner, name, embedding, model, *, in_role=False, title="AI Engineer", **fields
+):
+    return graph_profile(
+        owner,
+        roles=[{"local_id": "r", "title": title}],
+        candidate_roles=[{"role_ref": "r"}],
+        projects=[
+            {
+                "local_id": "p",
+                "name": name,
+                "embedding": embedding,
+                "embedding_model": model,
+                **fields,
+            }
+        ],
+        candidate_projects=[{"project_ref": "p"}],
+        role_projects=[{"role_ref": "r", "project_ref": "p"}] if in_role else [],
+    )
+
+
 @pytest.mark.integration
-async def test_capabilities_merge_across_both_paths_within_one_candidate(graph):
+async def test_projects_are_shared_by_name_then_by_meaning(graph):
     connector, projector = graph
     a, b = uuid4(), uuid4()
-    for owner, name, vec, model, standalone in [
-        (a, "Search", [1, 0], "v1", True),
-        (a, "Client Search", [0.99, 0.01], "v1", False),
-        (a, "Other", [0, 1], "v1", True),
-        (a, "New model", [1, 0], "v2", True),
-        (b, "Search", [1, 0], "v1", True),
+    tag = uuid4().hex
+    first, second = f"v1-{tag}", f"v2-{tag}"
+    for owner, name, vec, model, in_role, text in [
+        (a, "Tune models", vector(1, 0), first, True, "Original"),
+        # Same meaning, other wording.
+        (b, "Adapt language models", vector(0.99, 0.01), first, False, "Reworded"),
+        # Same name, unrelated text: the name decides and the text stays.
+        (b, "Tune  Models", vector(0, 1), first, False, "Changed"),
+        # Raw cosine 0.80 is 0.90 on Neo4j's scale and must stay separate.
+        (b, "Nearby work", vector(0.8, 0.6), first, False, None),
+        (b, "Other model", vector(1, 0), second, False, None),
     ]:
-        profile = graph_profile(
-            owner,
-            roles=[{"local_id": "r", "title": "AI Engineer"}],
-            candidate_roles=[{"role_ref": "r"}],
-            projects=[
-                {
-                    "local_id": "p",
-                    "name": name,
-                    "embedding": vec,
-                    "embedding_model": model,
-                }
-            ],
-            candidate_projects=[{"project_ref": "p"}] if standalone else [],
-            role_projects=[] if standalone else [{"role_ref": "r", "project_ref": "p"}],
-        )
+        name = name + " " + tag
+        profile = project_profile(owner, name, vec, model, in_role=in_role, description=text)
         snapshot = uuid4()
         for _ in range(2):
             await projector.project(
                 profile, snapshot_id=snapshot, projection_version="v2"
             )
     rows = await connector.execute_read(
-        """CYPHER 25 MATCH (c:Candidate)-[:HAS_PROJECT]->(p:Project)
-        WHERE c.candidateId IN $ids RETURN count(DISTINCT p) AS projects,
-        collect(CASE WHEN EXISTS { (c)-[:HAS_EXPERIENCE_IN]->(:Role)-[:HAS_PROJECT]->(p) } THEN p.name END) AS both""",
+        """CYPHER 25 MATCH (c:Candidate)-[h:HAS_PROJECT]->(p:Project)
+        WHERE c.candidateId IN $ids
+        RETURN p.name AS name,p.description AS text,count(DISTINCT c) AS people,count(h) AS links,
+               EXISTS { (:Role)-[:HAS_PROJECT]->(p) } AS inRole ORDER BY name""",
         {"ids": [str(a), str(b)]},
     )
-    assert rows.records[0].data() == {"projects": 4, "both": ["Client Search"]}
+    assert [tuple(r.values()) for r in rows.records] == [
+        ("Nearby work " + tag, None, 1, 1, False),
+        ("Other model " + tag, None, 1, 1, False),
+        ("Tune models " + tag, "Original", 2, 2, True),
+    ]
+
+
+@pytest.mark.integration
+async def test_concurrent_new_role_and_project_end_as_one_node(graph):
+    import asyncio
+
+    from job_matching.domain import ErrorCode, IngestionError
+
+    connector, projector = graph
+    name, model = "Capability " + uuid4().hex, "m-" + uuid4().hex
+
+    async def submit():
+        profile = project_profile(uuid4(), name, vector(1), model, title=name)
+        snapshot = uuid4()
+        for _ in range(3):
+            try:
+                return await projector.project(
+                    profile, snapshot_id=snapshot, projection_version="v2"
+                )
+            except IngestionError as exc:
+                assert exc.code == ErrorCode.NEO4J_CONSTRAINT_CONFLICT
+        raise AssertionError("projection kept conflicting")
+
+    await asyncio.gather(submit(), submit())
+    rows = await connector.execute_read(
+        "CYPHER 25 MATCH (p:Project {name:$name}) RETURN count(p) AS nodes,sum(count { (:Candidate)-[:HAS_PROJECT]->(p) }) AS people",
+        {"name": name},
+    )
+    assert rows.records[0].data() == {"nodes": 1, "people": 2}
+    rows = await connector.execute_read(
+        "CYPHER 25 MATCH (r:Role {name:$name}) RETURN count(r) AS nodes,sum(count { (:Candidate)-[:HAS_EXPERIENCE_IN]->(r) }) AS people",
+        {"name": name},
+    )
+    assert rows.records[0].data() == {"nodes": 1, "people": 2}
+
+
+@pytest.mark.integration
+async def test_shared_role_never_mixes_two_candidates_evidence(graph):
+    connector, projector = graph
+    a, b = uuid4(), uuid4()
+    tag = uuid4().hex
+    model = "m-" + tag
+    for owner, org, industry, name, vec, years in [
+        (a, "Alpha " + tag, "Health " + tag, "Mine " + tag, vector(1, 0), 1),
+        (b, "Zulu " + tag[::-1], "Mining " + tag, "Theirs " + tag, vector(0, 1), 3),
+    ]:
+        base = project_profile(owner, name, vec, model, in_role=True)
+        data = base.model_dump(mode="json", exclude={"candidate"})
+        data.update(
+            organizations=[{"local_id": "o", "name": org, "industry": industry}],
+            role_organizations=[{"role_ref": "r", "organization_ref": "o"}],
+            candidate_roles=[
+                {
+                    "role_ref": "r",
+                    "from_date": "2015-01-01",
+                    "to_date": f"{2015 + years}-01-01",
+                }
+            ],
+        )
+        await projector.project(
+            graph_profile(owner, **data), snapshot_id=uuid4(), projection_version="v2"
+        )
+    for org, expected in [("Alpha " + tag, []), ("Zulu " + tag[::-1], [str(b)])]:
+        rows = await connector.execute_read(
+            """CYPHER 25 MATCH (o:Organization {name:$org})
+            MATCH (c:Candidate)-[p:HAS_EXPERIENCE_IN]->(:Role)-[:AT]->(o)
+            WHERE p.organizationId=o.organizationId
+            WITH c,sum(p.tenureYears) AS years WHERE years>=2 RETURN c.candidateId AS id""",
+            {"org": org},
+        )
+        assert [r["id"] for r in rows.records] == expected
+    repository = CandidateMatchRepository(connector, candidate_set_limit=10)
+    mine, theirs = [
+        next(f for f in await repository.candidate_facts([str(owner)]))
+        for owner in (a, b)
+    ]
+    assert [len(f.industries) for f in (mine, theirs)] == [1, 1]
+    assert mine.industries != theirs.industries
+    assert [f.roles[0]["tenureYears"] for f in (mine, theirs)] == [1, 3]
+    assert mine.roles[0]["titleKey"] == theirs.roles[0]["titleKey"]
+    query = SemanticQuery(
+        signalId="s", query="x", sourceText="x", strength="preferred", weight=1
+    )
+    for exact in (True, False):
+        scores = await repository.semantic_scores(
+            query,
+            vector(0, 1),
+            [str(a), str(b)],
+            embedding_model=model,
+            embedding_dimensions=1536,
+            exact=exact,
+            ann_top_k=100,
+            result_limit=100,
+        )
+        assert scores[str(b)] == pytest.approx(1)
+        # Orthogonal work scores 0.5 on Neo4j's scale; B's project would give 1.
+        assert scores.get(str(a), 0) == pytest.approx(0.5, abs=0.01) or not exact
+
+
+@pytest.mark.integration
+async def test_period_without_dates_or_organization_is_not_duplicated(graph):
+    connector, projector = graph
+    owner = uuid4()
+    for _ in range(2):
+        await projector.project(
+            graph_profile(
+                owner,
+                roles=[{"local_id": "r", "title": "Designer"}],
+                candidate_roles=[{"role_ref": "r"}],
+            ),
+            snapshot_id=uuid4(),
+            projection_version="v2",
+        )
+    rows = await connector.execute_read(
+        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[p:HAS_EXPERIENCE_IN]->() RETURN count(p) AS n,collect(p.organizationId) AS orgs",
+        {"id": str(owner)},
+    )
+    assert rows.records[0].data() == {"n": 1, "orgs": []}
+
+
+@pytest.mark.integration
+async def test_graph_holds_only_the_specified_properties(graph):
+    connector, projector = graph
+    owner = uuid4()
+    payload = minimal_payload()
+    payload["organizations"][0]["industry"] = "Software"
+    payload["projects"][0].update(
+        name="Capability " + uuid4().hex,
+        project_type="personal",
+        start_date="2020-01-01",
+        embedding=vector(1),
+        embedding_model="m-" + uuid4().hex,
+    )
+    profile = ParsedProfile.from_facts(
+        ProfileFacts.model_validate(payload),
+        candidate_id=owner,
+        telegram_id=owner.int % 8_000_000_000_000_000_000,
+        document_id=uuid4(),
+    )
+    await projector.project(profile, snapshot_id=uuid4(), projection_version="v2")
+    named = {"name", "canonicalKey", "aliases"}
+    nodes = {
+        "Candidate": {"candidateId", "telegramId", "fullName", "email", "phone", "headline", "summary", "projectedSnapshots"},
+        "Role": {"roleId"} | named,
+        "Project": {"projectId", "name", "description", "embedding", "embeddingModel"},
+        "Organization": {"organizationId", "industry", "industryCanonicalKey"} | named,
+        "Skill": {"skillId", "category"} | named,
+        "Language": {"languageId"} | named,
+        "Certification": {"certificationId", "issuer", "issuerCanonicalKey"} | named,
+        "Location": {"locationId", "canonicalKey", "aliases", "city", "cityCanonicalKey", "country", "countryCanonicalKey"},
+    }
+    edges = {
+        "HAS_EXPERIENCE_IN": {"organizationId", "from", "to", "isCurrent", "engagementType", "seniority", "tenureYears"},
+        "HAS_SKILL": {"evidence", "proficiency"},
+        "SPEAKS": {"proficiency", "isNative"},
+        "CERTIFIED_IN": {"credentialId", "credentialUrl", "issueDate", "expiryDate"},
+        "AT": set(), "HAS_PROJECT": set(), "USED_SKILL": set(), "LOCATED_IN": set(),
+    }
+    rows = await connector.execute_read(
+        """CYPHER 25 MATCH (c:Candidate {candidateId:$id})-[r]->(n)
+        OPTIONAL MATCH (n)-[s]->(m)
+        UNWIND [[labels(c)[0],keys(c)],[type(r),keys(r)],[labels(n)[0],keys(n)],
+                [type(s),keys(s)],[labels(m)[0],keys(m)]] AS pair
+        WITH pair WHERE pair[0] IS NOT NULL RETURN DISTINCT pair[0] AS kind,pair[1] AS keys""",
+        {"id": str(owner)},
+    )
+    seen = {}
+    for row in rows.records:
+        seen.setdefault(row["kind"], set()).update(row["keys"])
+    allowed = nodes | edges
+    assert seen.keys() == allowed.keys()
+    assert {k: v - allowed[k] for k, v in seen.items() if v - allowed[k]} == {}
+    listed = await connector.execute_read(
+        "CYPHER 25 SHOW INDEXES YIELD labelsOrTypes,properties WHERE labelsOrTypes IS NOT NULL RETURN labelsOrTypes[0] AS kind,properties"
+    )
+    assert all(set(r["properties"]) <= allowed[r["kind"]] for r in listed.records)
 
 
 @pytest.mark.integration
@@ -862,7 +1053,7 @@ async def test_projection_preserves_first_title_key_and_searchable_long_credenti
     )
     await projector.project(profile, snapshot_id=uuid4(), projection_version="v2")
     result = await connector.execute_read(
-        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[:HAS_EXPERIENCE_IN]->(role:Role) RETURN role.titleCanonicalKey AS key",
+        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[:HAS_EXPERIENCE_IN]->(role:Role) RETURN role.canonicalKey AS key",
         {"id": str(owner)},
     )
     assert [r["key"] for r in result.records] == ["role-title:software-engineer"]
@@ -889,9 +1080,9 @@ async def test_paged_resolution_uses_aliases_and_preserves_original_name(graph):
         )
         await projector.project(profile, snapshot_id=uuid4(), projection_version="v2")
     result = await connector.execute_read(
-        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[:HAS_SKILL]->(s:Skill) RETURN s.name AS name,s.aliases AS aliases,s.resolutionThreshold AS threshold",
+        "CYPHER 25 MATCH (:Candidate {candidateId:$id})-[:HAS_SKILL]->(s:Skill) RETURN s.name AS name,s.aliases AS aliases",
         {"id": str(owner)},
     )
     assert [r.data() for r in result.records] == [
-        {"name": name, "aliases": [alias], "threshold": 0.85}
+        {"name": name, "aliases": [alias]}
     ]

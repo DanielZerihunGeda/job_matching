@@ -459,7 +459,7 @@ class CandidateMatchingService:
             method = "component_exact"
         elif kind == "role_title":
             present = bool(facts.roles)
-            score = max((1.0 if item.get("titleKey") == signal.canonical_key else levenshtein_similarity(normalize_text(signal.canonical_value), str(item.get("normalizedTitle") or "")) for item in facts.roles), default=0)
+            score = max((1.0 if item.get("titleKey") == signal.canonical_key else levenshtein_similarity(normalize_text(signal.canonical_value), normalize_text(str(item.get("title") or ""))) for item in facts.roles), default=0)
             method = "canonical_or_levenshtein"
         elif kind == "employment_type":
             present = bool(facts.roles)

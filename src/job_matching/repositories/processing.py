@@ -259,7 +259,7 @@ class PostgresProcessingRepository:
     def _validate_embedding_dimensions(self, profile: ParsedProfile) -> None:
         if self.embedding_dimensions is None:
             return
-        for item in (*profile.roles, *profile.projects):
+        for item in profile.projects:
             if (
                 item.embedding is None
                 or item.embedding_model is None
@@ -285,10 +285,11 @@ class PostgresProcessingRepository:
                 item.local_id,
                 item.title,
                 role_title_key(item.title)[0],
-                item.description,
-                item.embedding,
-                item.embedding_model,
-                len(item.embedding) if item.embedding else None,
+                # Roles are keywords; these columns are no longer filled.
+                None,
+                None,
+                None,
+                None,
                 order,
                 item.aliases,
             )

@@ -22,17 +22,16 @@ from job_matching.domain import ErrorCode, IngestionError
 from job_matching.schemas import ParsedProfile
 from job_matching.services.aliases import AliasResolver, get_default_alias_resolver
 from job_matching.services.experience import (
-    READ_PROJECTS,
-    READ_ROLES,
+    FIND_PROJECTS,
+    READ_PERIODS,
     ProjectionContext,
+    resolve_periods,
     resolve_projects,
-    resolve_roles,
 )
 from job_matching.services.graph_resolution import (
     Node,
     Pages,
     SharedResolution,
-    key_for,
 )
 from job_matching.tracing import register_name, set_trace, stage
 
@@ -42,6 +41,7 @@ _SHARED = {
     "Language": "languages",
     "Location": "locations",
     "Certification": "certifications",
+    "Role": "roles",
 }
 
 
@@ -49,7 +49,7 @@ def _lookup(label: str) -> str:
     return f"""CYPHER 25
 MATCH (n:{label}) USING INDEX n:{label}(canonicalKey)
 WHERE n.canonicalKey > $after
-RETURN n{{.{label.lower()}Id,.name,.canonicalKey,.aliases,.issuer,.country,.city}} AS node
+RETURN n{{.{label.lower()}Id,.name,.canonicalKey,.aliases,.category,.industry,.issuer,.country,.city}} AS node
 ORDER BY n.canonicalKey LIMIT $limit"""
 
 
@@ -89,13 +89,9 @@ CALL () {{
     CREATE (fresh:{label}) SET fresh = row.props)
   WITH row
   MATCH (n:{label} {{{key}: row.props.{key}}})
-  SET n.lastSnapshotId=$snapshotId, n.normalizerVersion=$normalizerVersion,
-      n.resolutionMethod=row.props.resolutionMethod,n.resolutionScore=row.props.resolutionScore,
-      n.resolutionThreshold=row.props.resolutionThreshold
-  WITH n,row,[i IN range(0,size(row.props.normalizedAliases)-1)
-      WHERE NOT row.props.normalizedAliases[i] IN coalesce(n.normalizedAliases,[])] AS added
-  SET n.aliases=coalesce(n.aliases,[])+[i IN added | row.props.aliases[i]],
-      n.normalizedAliases=coalesce(n.normalizedAliases,[])+[i IN added | row.props.normalizedAliases[i]]
+  SET n.canonicalKey=n.canonicalKey
+  WITH n,row,[a IN coalesce(n.aliases,[]) | toLower(a)] AS known
+  SET n.aliases=coalesce(n.aliases,[])+[a IN row.props.aliases WHERE NOT toLower(a) IN known]
   RETURN count(*) AS {collection}Processed
 }}"""
 
@@ -104,8 +100,7 @@ PROJECTION_QUERY = (
     """CYPHER 25
 MERGE (candidate:Candidate {telegramId: $candidate.telegramId})
 ON CREATE SET candidate.candidateId = $candidate.candidateId
-SET candidate += $candidate, candidate.lastSnapshotId=$snapshotId,
-    candidate.lastProjectionVersion=$projectionVersion, candidate.normalizerVersion=$normalizerVersion,
+SET candidate += $candidate,
     candidate.projectedSnapshots=coalesce(candidate.projectedSnapshots,[])+$snapshotId
 WITH candidate
 """
@@ -116,35 +111,30 @@ CALL (candidate) {
   MATCH (n:Skill {skillId:row.id})
   MERGE (candidate)-[r:HAS_SKILL]->(n)
   SET r.evidence=CASE WHEN r.evidence='stated' THEN 'stated' ELSE row.evidence END,
-      r.proficiency=row.proficiency,r.proficiencyCanonicalKey=row.proficiencyKey,r.lastSnapshotId=$snapshotId
+      r.proficiency=row.proficiency
 }
 CALL (candidate) {
   UNWIND $candidateLanguages AS row
   MATCH (n:Language {languageId:row.id})
   MERGE (candidate)-[r:SPEAKS]->(n)
-  SET r.proficiency=row.proficiency,r.proficiencyCanonicalKey=row.proficiencyKey,r.isNative=row.native,r.lastSnapshotId=$snapshotId
+  SET r.proficiency=row.proficiency,r.isNative=row.native
 }
 CALL (candidate) {
   UNWIND $candidateLocations AS row
   MATCH (n:Location {locationId:row.id})
-  MERGE (candidate)-[r:LOCATED_IN]->(n)
-  SET r.lastSnapshotId=$snapshotId
+  MERGE (candidate)-[:LOCATED_IN]->(n)
 }
 CALL (candidate) {
   UNWIND $candidateCertifications AS row
   MATCH (n:Certification {certificationId:row.id})
   MERGE (candidate)-[r:CERTIFIED_IN]->(n)
-  SET r.credentialId=row.credentialId,r.issueDate=row.issueDate,r.expiryDate=row.expiryDate,r.credentialUrl=row.credentialUrl,r.lastSnapshotId=$snapshotId
+  SET r.credentialId=row.credentialId,r.issueDate=row.issueDate,r.expiryDate=row.expiryDate,r.credentialUrl=row.credentialUrl
 }
 CALL () {
-  UNWIND $roles AS row
-  MERGE (role:Role {roleId:row.roleId})
-  ON CREATE SET role.title=row.title,role.titleCanonicalKey=row.titleCanonicalKey,role.normalizedTitle=row.normalizedTitle
-  SET role += row.props,role.lastSnapshotId=$snapshotId,role.normalizerVersion=$normalizerVersion,role.lastProjectionVersion=$projectionVersion
-  WITH role,row
-  OPTIONAL MATCH (org:Organization {organizationId:row.organizationId})
-  FOREACH (_ IN CASE WHEN org IS NULL THEN [] ELSE [1] END | MERGE (role)-[:AT]->(org))
-  RETURN count(*) AS rolesProcessed
+  UNWIND $roleOrganizations AS row
+  MATCH (r:Role {roleId:row.roleId})
+  CALL (row) { MATCH (o:Organization {organizationId:row.organizationId}) RETURN o LIMIT 1 }
+  MERGE (r)-[:AT]->(o)
 }
 CALL (candidate) {
   UNWIND $periods AS row
@@ -153,27 +143,25 @@ CALL (candidate) {
     WHEN row.edge IS NOT NULL THEN {
       MATCH (candidate)-[p:HAS_EXPERIENCE_IN]->(role) WHERE elementId(p)=row.edge RETURN p
     }
-    WHEN row.props.from IS NULL THEN {
+    ELSE {
+      // The candidate lock and period comparison already rule out a duplicate.
       CREATE (candidate)-[p:HAS_EXPERIENCE_IN]->(role) RETURN p
     }
-    ELSE {
-      MERGE (candidate)-[p:HAS_EXPERIENCE_IN {from:row.props.from}]->(role) RETURN p
-    }
   }
-  SET p += row.props,p.lastSnapshotId=$snapshotId,
+  SET p += row.props,
       p.tenureYears=CASE WHEN row.props.from IS NULL THEN null ELSE toFloat(duration.between(row.props.from,coalesce(row.props.to,date())).months)/12.0 END
 }
 CALL () {
   UNWIND $roleSkills AS row
   MATCH (r:Role {roleId:row.roleId})
   CALL (row) { MATCH (s:Skill {skillId:row.skillId}) RETURN s LIMIT 1 }
-  MERGE (r)-[e:USED_SKILL]->(s) SET e.isPrimary=row.primary,e.lastSnapshotId=$snapshotId
+  MERGE (r)-[:USED_SKILL]->(s)
 }
 CALL () {
+  // CREATE lets a concurrent insert of the same name fail and be retried.
   UNWIND $projects AS row
-  MERGE (p:Project {projectId:row.projectId})
-  SET p += row.props,p.lastSnapshotId=$snapshotId,p.normalizerVersion=$normalizerVersion,p.lastProjectionVersion=$projectionVersion
-  RETURN count(*) AS projectsProcessed
+  CREATE (p:Project {projectId:row.projectId})
+  SET p += row
 }
 CALL (candidate) {
   UNWIND $candidateProjects AS id
@@ -190,9 +178,9 @@ CALL () {
   UNWIND $projectSkills AS row
   MATCH (p:Project {projectId:row.projectId})
   CALL (row) { MATCH (s:Skill {skillId:row.skillId}) RETURN s LIMIT 1 }
-  MERGE (p)-[e:USED_SKILL]->(s) SET e.isPrimary=row.primary,e.lastSnapshotId=$snapshotId
+  MERGE (p)-[:USED_SKILL]->(s)
 }
-RETURN projectsProcessed,rolesProcessed,organizationsProcessed,skillsProcessed,languagesProcessed,locationsProcessed,certificationsProcessed
+RETURN size($candidateProjects) AS projectsProcessed,rolesProcessed,organizationsProcessed,skillsProcessed,languagesProcessed,locationsProcessed,certificationsProcessed
 """
 )
 
@@ -205,7 +193,7 @@ class ProjectionResult:
 
 
 def _parameters(
-    profile: ParsedProfile, snapshot_id: UUID, version: str, normalizer: str
+    profile: ParsedProfile, snapshot_id: UUID
 ) -> Node:
     c = profile.candidate
     return {
@@ -219,8 +207,6 @@ def _parameters(
             "summary": c.summary,
         },
         "snapshotId": str(snapshot_id),
-        "projectionVersion": version,
-        "normalizerVersion": normalizer,
         **{
             key: []
             for key in (
@@ -229,8 +215,8 @@ def _parameters(
                 "candidateProjects",
                 "roleProjects",
                 "projectSkills",
-                "roles",
                 "periods",
+                "roleOrganizations",
                 "obsolete",
                 "roleSkills",
                 "candidateSkills",
@@ -240,10 +226,6 @@ def _parameters(
             )
         },
     }
-
-
-def _proficiency(value: str | None) -> str | None:
-    return key_for("proficiency", value) if value else None
 
 
 class CandidateGraphProjector:
@@ -289,12 +271,7 @@ class CandidateGraphProjector:
                 )
             if record is not None and record["projected"]:
                 return ProjectionResult({}, 0, 0)
-            params = _parameters(
-                profile,
-                snapshot_id,
-                projection_version,
-                self.settings.normalizer_version,
-            )
+            params = _parameters(profile, snapshot_id)
             fuzzy_reused, fuzzy_created = await self._resolve(tx, profile, params)
             with stage("neo4j.merge") as merge:
                 merge.counts(created=fuzzy_created, reused=fuzzy_reused)
@@ -359,20 +336,23 @@ class CandidateGraphProjector:
         profile: ParsedProfile,
         *,
         snapshot_id: UUID,
-        projection_version: str,
     ) -> set[str]:
         """Compile the write shape and reject unindexed/global-scan operators."""
 
-        parameters = _parameters(
-            profile, snapshot_id, projection_version, self.settings.normalizer_version
-        )
+        parameters = _parameters(profile, snapshot_id)
         parameters["owner"] = str(profile.candidate.candidate_id)
-        parameters.update(after="", limit=self.settings.fuzzy_candidate_limit)
+        parameters.update(
+            after="",
+            limit=self.settings.fuzzy_candidate_limit,
+            id="",
+            model="",
+            embedding=next((p.embedding for p in profile.projects), None),
+        )
         operators = set()
         for query in (
             PROJECTION_QUERY,
-            READ_ROLES,
-            READ_PROJECTS,
+            READ_PERIODS,
+            FIND_PROJECTS,
             *map(_lookup, _SHARED),
         ):
             explained = query.replace("CYPHER 25", "CYPHER 25 EXPLAIN", 1)
@@ -433,7 +413,6 @@ class CandidateGraphProjector:
                 "id": refs["Skill"][r.skill_ref],
                 "evidence": r.evidence,
                 "proficiency": r.proficiency,
-                "proficiencyKey": _proficiency(r.proficiency),
             }
             for r in profile.candidate_skills
         ]
@@ -441,7 +420,6 @@ class CandidateGraphProjector:
             {
                 "id": refs["Language"][r.language_ref],
                 "proficiency": r.proficiency,
-                "proficiencyKey": _proficiency(r.proficiency),
                 "native": r.is_native,
             }
             for r in profile.candidate_languages
@@ -461,6 +439,10 @@ class CandidateGraphProjector:
             for r in profile.candidate_certifications
         ]
         context = ProjectionContext(tx, profile, refs, params)
-        await resolve_roles(context, self.aliases, self.settings.levenshtein_threshold)
-        await resolve_projects(context, self.settings.project_cosine_threshold)
+        await resolve_periods(context)
+        await resolve_projects(
+            context,
+            self.settings.project_cosine_threshold,
+            self.settings.fuzzy_candidate_limit,
+        )
         return reused, created

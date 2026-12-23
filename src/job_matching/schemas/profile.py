@@ -82,11 +82,10 @@ class LLMCandidate(ProfileModel):
     )
 
 
-class Role(EmbeddingFields, Aliased):
+class Role(Aliased):
     local_id: LocalId
     role_id: UUID | None = None
     title: ShortText
-    description: str | None = Field(default=None, max_length=10_000)
 
 
 class Organization(Aliased):

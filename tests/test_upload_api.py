@@ -202,6 +202,7 @@ async def test_authentication_and_status_are_safe(
     )
     await client.aclose()
     assert unauthorized.status_code == 401
+    assert unauthorized.headers["www-authenticate"] == "Bearer"
     assert status_response.status_code == 200
     text = status_response.text
     assert "telegram" not in text.lower()

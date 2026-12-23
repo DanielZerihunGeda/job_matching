@@ -182,7 +182,17 @@ def test_nested_cv_builds_all_links_and_merges_skill_evidence():
         == 1
     )
     assert profile.role_projects[0].role_ref == profile.roles[1].local_id
-    assert profile.candidate_projects[0].project_ref == profile.projects[1].local_id
+    # The Candidate links to every project, including work done in a job.
+    assert [link.project_ref for link in profile.candidate_projects] == [
+        project.local_id for project in profile.projects
+    ]
+
+
+def test_role_has_no_description_to_absorb_project_text():
+    cv = nested_cv()
+    cv["roles"][0]["description"] = "Built a search service"
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        CVExtraction.model_validate(cv)
 
 
 def test_graph_contract_rejects_v1_even_with_no_entities():
@@ -193,3 +203,38 @@ def test_graph_contract_rejects_v1_even_with_no_entities():
                 "candidate": {"full_name": "Example"},
             }
         )
+
+
+@pytest.mark.parametrize("section", [True, False])
+def test_projects_listed_as_jobs_are_not_roles_and_are_not_lost(section):
+    from job_matching.services.cv_validation import CVValidator
+
+    cv = nested_cv()
+    if not section:
+        cv["projects"] = []
+    cv["roles"].append({"title": "Search tool", "projects": [{"name": "Build search"}]})
+    extraction = CVValidator().validate(cv)
+    assert [role.title for role in extraction.roles] == ["Developer"]
+    assert [project.name for project in extraction.projects] == [
+        "Search" if section else "Build search"
+    ]
+
+
+def test_independent_is_not_an_employer():
+    from job_matching.services.cv_validation import CVValidator
+
+    cv = nested_cv()
+    cv["roles"][0]["organization"] = {"name": "Independent"}
+    (role,) = CVValidator().validate(cv).roles
+    assert role.organization is None and role.periods
+
+
+def test_role_without_employer_or_dates_is_dropped():
+    from job_matching.services.cv_validation import CVValidator
+
+    cv = nested_cv()
+    cv["roles"].append({"title": "Data Researcher"})
+    validator = CVValidator()
+    extraction = validator.validate(cv)
+    assert [role.title for role in extraction.roles] == ["Developer"]
+    assert validator.warnings == ["roles[1]: expected an employer or dates"]

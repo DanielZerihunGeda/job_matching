@@ -45,8 +45,8 @@ class HTTPStructuredSearchLLM:
             "supporting sourceText for each item. Mark requirements "
             "with canonicalName and preserve the JD spelling in observedValue. Mark requirements "
             "mandatory only when the text explicitly requires them. Use location for structured "
-            "city/country combinations and experience for numeric years. Put role or project "
-            "meaning into semanticRequirements. Put requirements outside the schema into "
+            "city/country combinations and experience for numeric years. Put descriptions "
+            "of the work to be done into semanticRequirements, worded as general capabilities. Put requirements outside the schema into "
             "unsupportedRequirements. Never output Cypher, database labels, relationship names, "
             "property names, index names, candidate scores, or query instructions."
         )

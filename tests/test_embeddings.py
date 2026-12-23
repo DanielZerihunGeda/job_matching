@@ -13,7 +13,6 @@ from job_matching.services.embeddings import (
     EmbeddingEnrichmentService,
     OpenAICompatibleEmbeddingProvider,
     project_embedding_text,
-    role_embedding_text,
 )
 from job_matching.services.parsing import ParsedResult
 from tests.test_profile_schema import minimal_payload
@@ -25,30 +24,6 @@ def parsed_profile(payload: dict | None = None) -> ParsedProfile:
         candidate_id=uuid4(),
         telegram_id=123,
         document_id=uuid4(),
-    )
-
-
-def test_role_embedding_text_is_canonical_and_relationship_aware() -> None:
-    payload = minimal_payload()
-    payload["roles"][0].update(
-        title="  Senior\n Engineer  ",
-        description="Built\t reliable systems.",
-    )
-    payload["organizations"] = [
-        {"local_id": "org-z", "name": " Zebra  Labs "},
-        {"local_id": "org-a", "name": "alpha labs"},
-    ]
-    payload["role_organizations"] = [
-        {"role_ref": "role-1", "organization_ref": "org-z"},
-        {"role_ref": "role-1", "organization_ref": "org-a"},
-    ]
-
-    text = role_embedding_text(parsed_profile(payload), "role-1")
-
-    assert text == (
-        "title: engineer\n"
-        "description: Built reliable systems.\n"
-        "skills: Python"
     )
 
 
@@ -212,7 +187,7 @@ class RecordingEmbeddingProvider:
 
 
 @pytest.mark.asyncio
-async def test_enrichment_batches_all_entities_and_returns_a_new_result() -> None:
+async def test_enrichment_embeds_only_projects_and_returns_a_new_result() -> None:
     payload = minimal_payload()
     payload["projects"].append(
         {"local_id": "project-2", "name": "Second Project"}
@@ -221,49 +196,46 @@ async def test_enrichment_batches_all_entities_and_returns_a_new_result() -> Non
     original_profile = parsed_profile(payload)
     original_profile = original_profile.model_copy(
         update={
-            "roles": [
-                original_profile.roles[0].model_copy(
+            "projects": [
+                original_profile.projects[0].model_copy(
                     update={
                         "embedding": [99.0, 99.0],
                         "embedding_model": "untrusted-parser-model",
                     }
-                )
+                ),
+                original_profile.projects[1],
             ]
         }
     )
     parsed = ParsedResult(original_profile, "provider-id", 10, 20, 1)
     provider = RecordingEmbeddingProvider(2)
     service = EmbeddingEnrichmentService(
-        EmbeddingSettings(model="owned-model", dimensions=2, batch_size=2),
+        EmbeddingSettings(model="owned-model", dimensions=2, batch_size=1),
         provider,
     )
 
     enriched = await service.enrich(parsed)
 
     assert len(provider.calls) == 2
-    assert [len(batch) for batch in provider.calls] == [2, 1]
-    assert all(item.embedding for item in enriched.profile.roles)
+    assert [len(batch) for batch in provider.calls] == [1, 1]
+    assert not any("Engineer" in text for batch in provider.calls for text in batch)
     assert all(item.embedding for item in enriched.profile.projects)
     assert all(
         item.embedding_model == "owned-model"
-        for item in [*enriched.profile.roles, *enriched.profile.projects]
+        for item in enriched.profile.projects
     )
-    assert enriched.profile.roles[0].embedding != [99.0, 99.0]
-    assert parsed.profile.roles[0].embedding == [99.0, 99.0]
+    assert enriched.profile.projects[0].embedding != [99.0, 99.0]
+    assert parsed.profile.projects[0].embedding == [99.0, 99.0]
     assert enriched.provider_request_id == "provider-id"
     assert enriched.input_tokens == 10
     assert enriched.profile.role_skills == parsed.profile.role_skills
 
 
 @pytest.mark.asyncio
-async def test_enrichment_with_no_roles_or_projects_skips_provider() -> None:
+async def test_enrichment_with_roles_but_no_projects_skips_provider() -> None:
     payload = minimal_payload()
     payload.update(
-        roles=[],
         projects=[],
-        candidate_roles=[],
-        role_organizations=[],
-        role_skills=[],
         candidate_projects=[],
         project_skills=[],
     )
@@ -284,11 +256,6 @@ async def test_persistence_rejects_wrong_dimensions_before_database_access() -> 
     profile = parsed_profile()
     profile = profile.model_copy(
         update={
-            "roles": [
-                profile.roles[0].model_copy(
-                    update={"embedding": [0.1], "embedding_model": "owned-model"}
-                )
-            ],
             "projects": [
                 profile.projects[0].model_copy(
                     update={"embedding": [0.2], "embedding_model": "owned-model"}

@@ -15,7 +15,6 @@ from job_matching.core.config import EmbeddingSettings
 from job_matching.domain import ErrorCode, IngestionError
 from job_matching.observability import metrics
 from job_matching.schemas import ParsedProfile
-from job_matching.services.normalization import role_title_key
 from job_matching.services.parsing import ParsedResult
 from job_matching.tracing import Stage, current_stage, set_trace, stage
 
@@ -177,8 +176,6 @@ class EmbeddingEnrichmentService:
         started = time.perf_counter()
         profile = parsed.profile
         documents = [
-            role_embedding_text(profile, item.local_id) for item in profile.roles
-        ] + [
             project_embedding_text(profile, item.local_id) for item in profile.projects
         ]
         vectors: list[list[float]] = []
@@ -214,22 +211,12 @@ class EmbeddingEnrichmentService:
         finally:
             metrics.observe("embedding_duration_seconds", time.perf_counter() - started)
 
-        role_count = len(profile.roles)
         enriched_profile = profile.model_copy(
             update={
-                "roles": [
-                    item.model_copy(
-                        update={
-                            "embedding": vectors[index],
-                            "embedding_model": self.settings.model,
-                        }
-                    )
-                    for index, item in enumerate(profile.roles)
-                ],
                 "projects": [
                     item.model_copy(
                         update={
-                            "embedding": vectors[role_count + index],
+                            "embedding": vectors[index],
                             "embedding_model": self.settings.model,
                         }
                     )
@@ -238,8 +225,6 @@ class EmbeddingEnrichmentService:
             },
             deep=True,
         )
-        for _item in enriched_profile.roles:
-            metrics.increment("embedded_entities_total", role="role")
         for _item in enriched_profile.projects:
             metrics.increment("embedded_entities_total", role="project")
         return replace(parsed, profile=enriched_profile)
@@ -275,27 +260,6 @@ def _ordered(values: list[str]) -> list[str]:
     return sorted(normalized, key=lambda value: (value.casefold(), value))
 
 
-def role_embedding_text(profile: ParsedProfile, role_ref: str) -> str:
-    role = next(item for item in profile.roles if item.local_id == role_ref)
-    skill_refs = {
-        item.skill_ref for item in profile.role_skills if item.role_ref == role_ref
-    }
-    skills = _ordered(
-        [item.name for item in profile.skills if item.local_id in skill_refs]
-    )
-    fields: tuple[tuple[str, str | None], ...] = (
-        ("title", role_title_key(role.title)[0]),
-        ("description", role.description),
-        ("skills", " | ".join(skills) or None),
-    )
-    text = "\n".join(
-        f"{name}: {_normalize(value)}"
-        for name, value in fields
-        if value and value.strip()
-    )
-    return text[:MAX_EMBEDDING_TEXT_CHARACTERS]
-
-
 def project_embedding_text(profile: ParsedProfile, project_ref: str) -> str:
     project = next(item for item in profile.projects if item.local_id == project_ref)
     skill_refs = {
@@ -325,5 +289,4 @@ __all__ = [
     "MAX_EMBEDDING_TEXT_CHARACTERS",
     "OpenAICompatibleEmbeddingProvider",
     "project_embedding_text",
-    "role_embedding_text",
 ]

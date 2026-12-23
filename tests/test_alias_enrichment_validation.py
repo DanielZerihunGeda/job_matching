@@ -135,7 +135,7 @@ def _make_test_catalog() -> AliasCatalog:
 
     return AliasCatalog(
         catalogVersion="test-catalog-v1",
-        normalizerVersion="candidate-normalizer-v2-0.85-0.886",
+        normalizerVersion="candidate-normalizer-v3-0.85-0.886",
         domains=all_domains,
     )
 
