@@ -245,7 +245,7 @@ def guard_query(query: str, kind: CriterionKind) -> set[str]:
     if kind == "work":
         fields.update({(node, "name"), (node, "embeddingModel")})
 
-    criterion_field = {"work": "vector", "experience_years": "years"}.get(kind, "terms")
+    criterion_field = path.field
     fields.add(("criterion", criterion_field))
     fields.add(("e", "score"))
     seen = set()

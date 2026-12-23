@@ -405,7 +405,7 @@ async def test_request_deadline_keeps_completed_batches_except_mandatory_place(
             {"kind": failed, "observed": "Addis", "strength": strength},
         ],
         [],
-        agent_timeout_seconds=0.6,
+        agent_timeout_seconds=2.5,
     )
     request = CandidateMatchRequest(job_description="English Addis")
     if failed == "city" and strength == "mandatory":
@@ -435,16 +435,38 @@ async def test_capped_query_is_reused_before_applying_mandatory_city(fail_fill):
             {"kind": "skill", "observed": "Java"},
         ],
         calls,
+        agent_batch_concurrency=1,
     )
     request = CandidateMatchRequest(job_description="Addis Java")
-    if fail_fill:
-        with pytest.raises(IngestionError) as failure:
-            await service.match(request)
-        assert failure.value.code == ErrorCode.SEARCH_AGENT_FAILED
-    else:
-        result = await service.match(request)
-        assert result.matches[0].candidate_id == "candidate249"
-        assert result.matches[0].final_score == 1
+    spans = InMemorySpanExporter()
+    settings = Settings(
+        observability=ObservabilitySettings(
+            _env_file=None,
+            trace_sample_ratio=1,
+        )
+    )
+    with Tracing(settings, spans):
+        if fail_fill:
+            with pytest.raises(IngestionError) as failure:
+                await service.match(request)
+            assert failure.value.code == ErrorCode.SEARCH_AGENT_FAILED
+        else:
+            result = await service.match(request)
+            assert result.matches[0].candidate_id == "candidate249"
+            assert result.matches[0].final_score == 1
+    batches = [
+        span for span in spans.get_finished_spans() if span.name == "matching.batch"
+    ]
+    assert sorted(str(span.attributes["outcome"]) for span in batches) == [
+        "failed" if fail_fill else "success",
+        "success",
+    ]
+    assert all(
+        span.parent is not None
+        and span.parent.span_id in {b.context.span_id for b in batches}
+        for span in spans.get_finished_spans()
+        if span.name == "mcp.read_cypher"
+    )
     assert sorted(calls) == ["city", "skill"]
     assert graph.reads[-1]["candidateIds"] == ["candidate249"]
 

@@ -68,7 +68,7 @@ Candidates across all three trials.
 - No Candidate received credit for another employer's industry. The check
   compares every passing industry score against the fixture's employer,
   including people excluded from the top ten.
-- Across all 36 cases the agent found 174/174 possible hits. It returned 123
+- Across all 36 cases the agent found 174/174 expected Candidate Matches. It returned 123
   wrong Candidates against 824 for the plan. On the full jobs alone the agent
   returned six more wrong Candidates than the plan. Matching location alone
   still earns credit. All 36 agent result sets repeated across three runs.
@@ -85,7 +85,7 @@ searches, retaining the plan measurements. The table reports the rerun.
 Concurrency and the enlarged graph differ from issue 09. Use the estimates
 for calibration only. They use the same uncached token rates as issue 09
 and exclude fixture setup. The agent still uses 0.85 for names and 0.70 for
-work. Replaying either threshold one step higher lost three expected hits.
+work. Replaying either threshold one step higher lost three expected Candidate Matches.
 
 ### Reproduce
 

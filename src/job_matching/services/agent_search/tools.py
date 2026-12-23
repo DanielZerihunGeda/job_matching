@@ -185,6 +185,7 @@ class BatchRun:
         self.calls = 0
         self.queries = 0
         self.refusals = 0
+        self.initial_read_done = asyncio.Event()
         self.query: str | None = None
         self.rows: dict[str, Row] = {}
 
@@ -234,15 +235,21 @@ class BatchRun:
     def missing(self, pool: set[str]) -> set[str]:
         return pool.difference(self.rows) if len(self.rows) >= 200 else set()
 
-    async def fill_gaps(self, pool: set[str], limit: asyncio.Semaphore) -> None:
+    async def fill_gaps(self, limit: asyncio.Semaphore) -> bool:
         if self.query is None:
-            return
+            return False
+        if len(self.rows) < 200:
+            return True
+        # Wait outside the concurrency limit so queued batches can still run.
+        for other in self.search.runs:
+            await other.initial_read_done.wait()
+        ids = sorted(self.missing(self.search.pool()))
         async with limit:
-            ids = sorted(self.missing(pool))
             for start in range(0, len(ids), 200):
                 try:
                     rows = await self.execute(self.query, ids[start : start + 200])
                 except (ValueError, TimeoutError, IngestionError):
                     # Leave the gap visible. An incomplete batch is discarded in full.
-                    return
+                    return False
                 self.rows.update((row.candidate_id, row) for row in rows)
+        return True

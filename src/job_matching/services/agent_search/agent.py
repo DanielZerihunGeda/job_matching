@@ -178,12 +178,18 @@ class AgentMatcher:
                 kind=run.batch.kind, criterionIds=[c.id for c in run.batch.criteria]
             )
             try:
-                async with (
-                    limit,
-                    asyncio.timeout(self.settings.search.agent_batch_timeout_seconds),
-                ):
-                    await self._generate(run, schema)
-                span.outcome("success" if run.query is not None else "failed")
+                try:
+                    async with (
+                        limit,
+                        asyncio.timeout(
+                            self.settings.search.agent_batch_timeout_seconds
+                        ),
+                    ):
+                        await self._generate(run, schema)
+                finally:
+                    run.initial_read_done.set()
+                complete = await run.fill_gaps(limit)
+                span.outcome("success" if complete else "failed")
             except TimeoutError:
                 span.outcome("timeout")
             finally:
@@ -203,11 +209,6 @@ class AgentMatcher:
                         tasks.create_task(self._batch(batch, schema, limit))
             except* IngestionError as errors:
                 raise errors.exceptions[0] from None
-            pool = run.pool()
-            async with asyncio.TaskGroup() as tasks:
-                for batch in run.runs:
-                    if batch.missing(pool):
-                        tasks.create_task(batch.fill_gaps(pool, limit))
 
     async def match(self, request: CandidateMatchRequest) -> CandidateMatchResponse:
         run = SearchRun(request, self.settings, self.provider, self.cache)

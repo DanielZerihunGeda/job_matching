@@ -1,7 +1,7 @@
 """One parameter set and one allowed graph path per kind of requirement."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from job_matching.core.config import Settings
 from job_matching.schemas.matching import CriterionKind
@@ -15,6 +15,7 @@ class Path:
     label: str
     value: str
     aliases: bool = False
+    field: Literal["terms", "vector", "years"] = "terms"
 
     @property
     def pattern(self) -> str:
@@ -38,8 +39,10 @@ PATHS: dict[CriterionKind, Path] = {
     "industry": Path("HAS_EXPERIENCE_IN", "Role", "o.industry"),
     "city": Path("LOCATED_IN", "Location", "n.city", True),
     "country": Path("LOCATED_IN", "Location", "n.country"),
-    "experience_years": Path("HAS_EXPERIENCE_IN", "Role", "x.tenureYears"),
-    "work": Path("HAS_PROJECT", "Project", "p.embedding"),
+    "experience_years": Path(
+        "HAS_EXPERIENCE_IN", "Role", "x.tenureYears", field="years"
+    ),
+    "work": Path("HAS_PROJECT", "Project", "p.embedding", field="vector"),
 }
 
 
@@ -59,16 +62,16 @@ def batches(
     embeddings = iter(vectors)
     result = []
     for kind, group in groups.items():
+        field = PATHS[kind].field
         values = []
         for c in group:
-            value: dict[str, Any] = {"id": c.id}
-            if kind == "work":
-                value["vector"] = next(embeddings)
-            elif kind == "experience_years":
-                value["years"] = c.minimum_years
+            if field == "vector":
+                value = next(embeddings)
+            elif field == "years":
+                value = c.minimum_years
             else:
-                value["terms"] = c.terms
-            values.append(value)
+                value = c.terms
+            values.append({"id": c.id, field: value})
         result.append(
             Batch(
                 kind,
