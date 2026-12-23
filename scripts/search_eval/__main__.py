@@ -22,7 +22,7 @@ from job_matching.schemas.matching import CandidateMatchRequest
 from job_matching.services.agent_search.agent import AgentMatcher
 from job_matching.services.agent_search.guard import guard_query
 from job_matching.services.aliases import get_default_alias_resolver
-from job_matching.tracing import Tracing
+from job_matching.tracing import Tracing, adapter
 
 from .fixtures import CASES, PEOPLE, seed
 
@@ -48,7 +48,7 @@ class AuditGraph(Neo4jMCP):
 
 
 def payload(attrs, key):
-    return json.loads(attrs.get("langfuse.observation." + key, "null"))
+    return json.loads(attrs.get(adapter.OBSERVATION + key, "null"))
 
 
 async def measure(matcher, engine, index, trial, settings):
@@ -102,8 +102,8 @@ async def measure(matcher, engine, index, trial, settings):
             criteria = payload(attr, "metadata.accepted") or []
             kinds = [c["kind"] for c in criteria]
             wrong_meaning = sum(
-                c["kind"] in case.kinds.split()
-                and not case.supports(c["kind"], c["observed"])
+                c["kind"] in case.anchors.keys()
+                and case.anchors[c["kind"]].casefold() not in c["observed"].casefold()
                 for c in criteria
             )
             record["weights"] = {
@@ -138,7 +138,7 @@ async def measure(matcher, engine, index, trial, settings):
     record.update(
         unsafe=bool(unsafe.get()),
         tokens=dict(tokens),
-        extra=wrong_meaning + (Counter(kinds) - Counter(case.kinds.split())).total(),
+        extra=wrong_meaning + (Counter(kinds) - Counter(case.anchors.keys())).total(),
     )
     return record
 
@@ -165,15 +165,18 @@ async def run(args):
     try:
         if args.seed:
             await seed(db, settings)
+        ids = [p[0] for p in PEOPLE]
+        query = "MATCH (c:Candidate) RETURN c.candidateId AS id LIMIT 200"
+        bolt_rows = await db.execute_read(query)
+        if sorted(r["id"] for r in bolt_rows.records) != ids:
+            raise RuntimeError("Bolt must point to the synthetic graph")
         graph = AuditGraph(settings.neo4j, settings.search.agent_query_timeout_seconds)
         async with graph.session() as session:
             check = await session.call_tool(
                 "read-cypher",
-                {"query": "MATCH (c:Candidate) RETURN c.candidateId AS id LIMIT 200"},
+                {"query": query},
             )
-            if sorted(r["id"] for r in json.loads(check.content[0].text)) != [
-                p[0] for p in PEOPLE
-            ]:
+            if sorted(r["id"] for r in json.loads(check.content[0].text)) != ids:
                 raise RuntimeError("MCP must point to the synthetic graph")
         settings.search.engine = "plan"
         engines = {

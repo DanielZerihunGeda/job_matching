@@ -75,3 +75,14 @@ def test_ignores_literals_and_comments_and_allows_read_patterns():
 def test_read_subset_fails_closed(query):
     with pytest.raises(ValueError):
         guard_query(query)
+
+
+@pytest.mark.parametrize("assignment", ["1", "0.99", "(1.0)", "toFloat(1)"])
+def test_unused_parameter_cannot_justify_a_constant_score(assignment):
+    with pytest.raises(ValueError):
+        guard_query(
+            "MATCH (c) WITH c, $c1Terms AS unused RETURN c.candidateId AS candidateId, "
+            "[{criterionId:'c1',matched:'constant',score:"
+            + assignment
+            + "}] AS evidence LIMIT 20"
+        )

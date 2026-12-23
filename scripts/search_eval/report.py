@@ -3,27 +3,57 @@
 from collections import Counter
 from statistics import mean
 
+from job_matching.schemas.matching import (
+    CandidateMatchRequest,
+    Criterion,
+    CriterionKind,
+)
+from job_matching.services.agent_search.ranking import check_rows, rank
+
 from .fixtures import CASES
 
 
 def replay(run, name, work):
-    thresholds = {"name": name, "gate": name, "years": 0, "work": work}
-    ranked = []
-    for row in run["raw"]:
-        points = coverage = 0.0
-        for key, (weight, kind) in run["weights"].items():
-            score = row["scores"][key]
-            if score < thresholds[kind]:
-                score = 0
-            if kind == "gate" and not score:
-                break
-            points += weight * score
-            if key in row["present"]:
-                coverage += weight
-        else:
-            if points:
-                ranked.append((-points, -coverage, row["id"]))
-    return [item[2] for item in sorted(ranked)[:10]]
+    # The saved data contains only scoring rules and evidence presence.
+    # A representative kind per rule suffices to replay the production ranker.
+    rules: dict[str, tuple[CriterionKind, float | None]] = {
+        "gate": ("city", name),
+        "years": ("experience_years", None),
+        "work": ("work", work),
+        "name": ("skill", name),
+    }
+    criteria = [
+        Criterion(
+            id=key,
+            kind=rules[rule][0],
+            threshold=rules[rule][1],
+            observed="",
+            weight=weight,
+            strength="mandatory",
+        )
+        for key, (weight, rule) in run.get("weights", {}).items()
+    ]
+    rows = check_rows(
+        [
+            {
+                "candidateId": row["id"],
+                "evidence": [
+                    {
+                        "criterionId": key,
+                        "score": score,
+                        "matched": "present" if key in row["present"] else None,
+                    }
+                    for key, score in row["scores"].items()
+                ],
+            }
+            for row in run["raw"]
+        ],
+        criteria,
+    )
+    request = CandidateMatchRequest(
+        job_description=CASES[run["case"]].text, result_limit=10
+    )
+    return [m.candidate_id for m in rank(rows, criteria, request).matches]
 
 
 def measures(runs):

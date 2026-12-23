@@ -72,3 +72,15 @@ def test_location_gate_years_partial_credit_and_stable_order(strength, expected)
 def test_invalid_evidence_is_rejected(rows):
     with pytest.raises(ValueError):
         check_rows(rows, criteria(Python=("skill", {})))
+
+
+def test_null_evidence_never_satisfies_mandatory_location():
+    items = criteria(Addis=("city", {}))
+    record = row("one", 1)
+    record["evidence"][0]["matched"] = None
+    result = rank(
+        check_rows([record], items),
+        items,
+        CandidateMatchRequest(job_description="Addis"),
+    )
+    assert result.matches == [] and result.unmet == items

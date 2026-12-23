@@ -202,7 +202,7 @@ class SearchSettings(BaseSettings):
     agent_query_timeout_seconds: float = Field(default=10, gt=0)
     name_threshold: float = Field(default=0.85, ge=0, le=1)
     word_match_score: float = Field(default=0.85, ge=0, le=1)
-    work_threshold: float = Field(default=0.75, ge=0, le=1)
+    work_threshold: float = Field(default=0.70, ge=0, le=1)
     candidate_set_limit: int = Field(default=5_000, ge=1, le=100_000)
     exact_semantic_candidate_limit: int = Field(default=200, ge=1, le=10_000)
     ann_overfetch: int = Field(default=10, ge=1, le=100)

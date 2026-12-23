@@ -267,13 +267,16 @@ def project_embedding_text(profile: ParsedProfile, project_ref: str) -> str:
         for item in profile.project_skills
         if item.project_ref == project_ref
     }
-    skills = _ordered(
-        [item.name for item in profile.skills if item.local_id in skill_refs]
-    )
+    skills = [item.name for item in profile.skills if item.local_id in skill_refs]
+    return format_project_embedding(project.name, project.description, skills)
+
+
+def format_project_embedding(name: str, description: str | None, skills: list[str]) -> str:
+    """Shared text format for ingested and synthetic Projects."""
     fields: tuple[tuple[str, str | None], ...] = (
-        ("name", project.name),
-        ("description", project.description),
-        ("skills", " | ".join(skills) or None),
+        ("name", name),
+        ("description", description),
+        ("skills", " | ".join(_ordered(skills)) or None),
     )
     text = "\n".join(
         f"{name}: {_normalize(value)}"

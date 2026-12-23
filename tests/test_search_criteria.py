@@ -64,3 +64,11 @@ def test_accepts_punctuation_multiline_quotes_and_number_words():
         "c5Years",
         "c6Years",
     ]
+
+
+@pytest.mark.parametrize("name", ["ASP.NET", "VB.NET", "Socket.IO", "ASP.NET Core"])
+def test_skill_names_with_dots_are_not_contact_details(name):
+    accepted, errors = accept_criteria(
+        name, [ProposedCriterion(kind="skill", observed=name)], SearchSettings()
+    )
+    assert not errors and accepted[0].observed == name

@@ -50,7 +50,44 @@ class Graph:
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(rows))])
 
 
-def scripted(*steps, graph=None, **limits):
+def tool_response(i, name, args):
+    return httpx.Response(
+        200,
+        json={
+            "id": "test",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "test",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": f"call_{i}",
+                                "type": "function",
+                                "function": {
+                                    "name": name,
+                                    "arguments": json.dumps(args),
+                                },
+                            }
+                        ],
+                    },
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 5,
+                "total_tokens": 15,
+            },
+        },
+    )
+
+
+def scripted(*steps, graph=None, inputs=None, **limits):
     calls = iter(enumerate(steps))
 
     def respond(request):
@@ -62,40 +99,9 @@ def scripted(*steps, graph=None, **limits):
             if not i
             else "required"
         )
-        return httpx.Response(
-            200,
-            json={
-                "id": "test",
-                "object": "chat.completion",
-                "created": 1,
-                "model": "test",
-                "choices": [
-                    {
-                        "index": 0,
-                        "finish_reason": "tool_calls",
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [
-                                {
-                                    "id": f"call_{i}",
-                                    "type": "function",
-                                    "function": {
-                                        "name": name,
-                                        "arguments": json.dumps(args),
-                                    },
-                                }
-                            ],
-                        },
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 10,
-                    "completion_tokens": 5,
-                    "total_tokens": 15,
-                },
-            },
-        )
+        if inputs is not None:
+            inputs.append(data["messages"])
+        return tool_response(i, name, args)
 
     model = ChatOpenAI(
         api_key="test",
@@ -232,32 +238,7 @@ async def test_concurrent_searches_do_not_share_results():
             SCHEMA,
             GOOD,
         ][step - 1]
-        return httpx.Response(
-            200,
-            json={
-                "id": "test",
-                "model": "test",
-                "choices": [
-                    {
-                        "index": 0,
-                        "finish_reason": "tool_calls",
-                        "message": {
-                            "role": "assistant",
-                            "tool_calls": [
-                                {
-                                    "id": f"call_{step}",
-                                    "type": "function",
-                                    "function": {
-                                        "name": name,
-                                        "arguments": json.dumps(args),
-                                    },
-                                }
-                            ],
-                        },
-                    }
-                ],
-            },
-        )
+        return tool_response(step, name, args)
 
     class ConcurrentGraph(Graph):
         async def call_tool(self, name, arguments):

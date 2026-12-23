@@ -11,6 +11,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
+from pydantic import SecretStr
 
 from job_matching.core.config import Settings
 from job_matching.db.neo4j_mcp import Neo4jMCP, SearchGraph
@@ -27,7 +28,6 @@ from job_matching.services.embeddings import (
 from job_matching.tracing import DocumentText, set_trace, stage
 
 from .instructions import INSTRUCTIONS
-from .ranking import rank
 from .tools import SchemaCache, SearchRun
 
 SCHEMA_VERSION = "candidate-search-criteria-v1"
@@ -106,7 +106,7 @@ class AgentMatcher:
         self.name = settings.search.agent_model or settings.llm.model
         self.model = model or ChatOpenAI(
             model=self.name,
-            api_key=settings.llm.api_key,
+            api_key=settings.llm.api_key or SecretStr("local"),
             base_url=settings.llm.endpoint.rstrip("/").removesuffix(
                 "/chat/completions"
             ),
@@ -168,34 +168,7 @@ class AgentMatcher:
                 search.metadata(accepted=run.criteria, rejected=run.rejections)
             if run.result is None and (run.criteria or not run.params):
                 raise IngestionError(ErrorCode.SEARCH_AGENT_FAILED, True)
-            with stage("matching.score") as scoring:
-                result = run.result or rank([], [], request)
-                scoring.input(
-                    {
-                        "criteria": run.criteria,
-                        "scoreThreshold": request.score_threshold,
-                        "resultLimit": request.result_limit,
-                    }
-                )
-                scoring.metadata(
-                    raw_scores=[
-                        {
-                            "id": r.candidate_id,
-                            "scores": {e.criterion_id: e.score for e in r.evidence},
-                            "present": [
-                                e.criterion_id
-                                for e in r.evidence
-                                if e.matched is not None
-                            ],
-                        }
-                        for r in run.rows
-                    ]
-                )
-                scoring.output_rows(result.considered)
-                scoring.counts(
-                    candidatePoolSize=len(run.rows),
-                    returnedMatchCount=len(result.matches),
-                )
+            result = run.result or run.score([])
             provisional = bool(result.unmet) or not run.criteria
             outcome = (
                 "matched"

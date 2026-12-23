@@ -68,6 +68,17 @@ def _tokens(query: str) -> list[str]:
     return tokens
 
 
+def _constant_score(tokens: list[str], start: int) -> bool:
+    # A parameter elsewhere in the query cannot legitimize a literal score.
+    # This is a lexical check, not a proof of expression dependencies.
+    for word in tokens[start:]:
+        if word in {",", "}"}:
+            break
+        if word.isidentifier() and word not in _FUNCTIONS | {"null", "true", "false"}:
+            return False
+    return True
+
+
 def guard_query(query: str) -> set[str]:
     """Return the exact parameter references or explain the refusal to the agent."""
     raw = _tokens(query)
@@ -97,6 +108,12 @@ def guard_query(query: str) -> set[str]:
         if word in _FORBIDDEN or word == "cypher":
             raise ValueError(f"Use read clauses only. Remove {word}")
         following = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if word == "score" and following == ":" and _constant_score(tokens, i + 2):
+            raise ValueError(
+                "Compute evidence scores from the criterion parameters, not constants"
+            )
+        if word == "score" and prev == "as" and i >= 2 and tokens[i - 2][0].isdigit():
+            raise ValueError("Compute scores from the criterion parameters")
         if word.isidentifier():
             # Only allow bare names introduced by a binding, a pattern, or a
             # comprehension. Labels, map keys and property names have delimiters.

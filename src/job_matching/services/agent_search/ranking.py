@@ -1,5 +1,6 @@
 """Validate graph evidence and score every accepted criterion in application code."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -7,9 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from job_matching.schemas.matching import (
     CandidateMatch,
     CandidateMatchRequest,
+    Criterion,
     SignalScore,
 )
-from job_matching.services.agent_search.criteria import SearchCriterion
 
 
 class Evidence(BaseModel):
@@ -28,7 +29,7 @@ class Row(BaseModel):
 _ROWS = TypeAdapter(list[Row])
 
 
-def check_rows(data: object, criteria: list[SearchCriterion]) -> list[Row]:
+def check_rows(data: object, criteria: Sequence[Criterion]) -> list[Row]:
     try:
         rows = _ROWS.validate_python(data)
     except ValidationError as exc:
@@ -49,20 +50,22 @@ def check_rows(data: object, criteria: list[SearchCriterion]) -> list[Row]:
                 + ", ".join(sorted(ids))
             )
         for evidence in row.evidence:
-            evidence.score = min(1.0, evidence.score)
+            evidence.score = (
+                min(1.0, evidence.score) if evidence.matched is not None else 0.0
+            )
     return rows
 
 
 @dataclass
 class Ranking:
     matches: list[CandidateMatch]
-    unmet: list[SearchCriterion]
+    unmet: list[Criterion]
     considered: list[CandidateMatch]
     has_score: bool
 
 
 def rank(
-    rows: list[Row], criteria: list[SearchCriterion], request: CandidateMatchRequest
+    rows: list[Row], criteria: Sequence[Criterion], request: CandidateMatchRequest
 ) -> Ranking:
     total = sum(c.weight for c in criteria)
     met = set()

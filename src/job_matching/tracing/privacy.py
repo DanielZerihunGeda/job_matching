@@ -52,7 +52,12 @@ MAX_BYTES = 32 * 1024
 
 
 def contains_contact(value: str) -> bool:
-    return any(match.lastgroup != "DATE" for match in _CONTACT.finditer(value))
+    """Keep dotted technology names searchable while excluding explicit contacts."""
+    return any(
+        match.lastgroup not in {"DATE","URL"}
+        or (match.lastgroup == "URL" and ("/" in match[0] or match[0].lower().startswith("www.")))
+        for match in _CONTACT.finditer(value)
+    )
 
 
 def _truncate(masked: str, original: str, limit: int) -> str:

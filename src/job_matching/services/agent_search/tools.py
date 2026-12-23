@@ -61,6 +61,7 @@ class SearchRun:
         self.criteria: list[SearchCriterion] = []
         self.rejections: list[str] = []
         self.attempts = 0
+        self.schema_read = False
         self.queries = 0
         self.calls = 0
         self.params: dict[str, Any] = {}
@@ -164,6 +165,7 @@ class SearchRun:
                 except ValueError:
                     raise IngestionError(ErrorCode.NEO4J_UNAVAILABLE, True) from None
                 self.cache.expires = monotonic() + 600
+            self.schema_read = True
             call.output(self.cache.value)
             return {"schema": self.cache.value}
 
@@ -177,6 +179,8 @@ class SearchRun:
             try:
                 if not self.params or not self.criteria:
                     raise ValueError("Set criteria before querying")
+                if not self.schema_read:
+                    raise ValueError("Call get_schema before reading the graph")
                 if self.queries > self.settings.search.agent_max_queries:
                     raise ValueError("Query limit reached")
                 used = guard_query(query)
@@ -204,11 +208,40 @@ class SearchRun:
                 call.output({"guard": verdict, "error": str(exc)})
                 return {"error": str(exc), "rows": preview}
             call.output({"guard": verdict, "rowCount": len(rows)})
-            self.rows = rows
-            self.result = rank(rows, self.criteria, self.request)
-            if not self.result.has_score:
-                return {
-                    "rows": preview,
-                    "retry": "Nobody passed. Check paths and retry without changing criteria.",
+        self.rows = rows
+        self.result = self.score(rows)
+        if not self.result.has_score:
+            return {
+                "rows": preview,
+                "retry": "Nobody passed. Check paths and retry without changing criteria.",
+            }
+        return {"rows": preview}
+
+    def score(self, rows: list[Row]) -> Ranking:
+        with stage("matching.score") as scoring:
+            result = rank(rows, self.criteria, self.request)
+            scoring.input(
+                {
+                    "criteria": self.criteria,
+                    "scoreThreshold": self.request.score_threshold,
+                    "resultLimit": self.request.result_limit,
                 }
-            return {"rows": preview}
+            )
+            scoring.metadata(
+                raw_scores=[
+                    {
+                        "id": r.candidate_id,
+                        "scores": {e.criterion_id: e.score for e in r.evidence},
+                        "present": [
+                            e.criterion_id for e in r.evidence if e.matched is not None
+                        ],
+                    }
+                    for r in rows
+                ]
+            )
+            scoring.output_rows(result.considered)
+            scoring.counts(
+                candidatePoolSize=len(rows),
+                returnedMatchCount=len(result.matches),
+            )
+        return result

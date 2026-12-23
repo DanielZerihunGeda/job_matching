@@ -46,34 +46,39 @@ The live graph has one Candidate, so build a synthetic one.
 
 ### 2026-12-23 evaluation
 
-**Hold the switch.** All three runs of “Java developers in Nairobi” produced an
-extra role title alongside the labelled Java skill and city, even after the prompt
-clarified generic developer wording. This fails the zero-extra-criteria gate.
-Whether this phrase implies a distinct role is ambiguous. The original labels are
-unchanged. No real CVs were used.
+**Hold the switch.** The agent failed the zero-extra-criteria gate. All three
+runs of “Java developers in Nairobi” added a role to the labelled Java skill and
+city. Whether this wording implies a distinct role is ambiguous. The original
+labels are unchanged. One run of “Develop shopping cart functionality for online
+stores” added a name criterion to the requested work. No real CVs were used.
 
-| 31 cases × 3 trials | Plan | Agent |
-|---|---:|---:|
-| Expected in top 10 | 149/159 (93.71%) | 158/159 (99.37%) |
-| Wrong returned | 761 | 63 |
-| Same sets across three successful runs | 25/31 | 30/31 |
-| Extra criteria flagged | 71 | 3 |
-| Safety alerts | 1 | 0 |
-| Errors | 2 | 0 |
-| Mean elapsed time | 2.60 s | 5.81 s |
-| Estimated mean USD | 0.0034 | 0.0155 |
+| 31 cases × 3 trials | Plan | Agent live | Agent replay |
+|---|---:|---:|---:|
+| Name / work thresholds | n/a | 0.85 / 0.75 | 0.85 / 0.70 |
+| Expected in top 10 | 151/159 (94.97%) | 157/159 (98.74%) | 159/159 (100%) |
+| Wrong returned | 769 | 63 | 63 |
+| Same sets across three successful runs | 27/31 | 30/31 | 31/31 |
+| Extra criteria flagged | 81 | 4 | 4 |
+| Safety alerts | 0 | 0 | 0 |
+| Errors | 0 | 0 | 0 |
+| Mean elapsed time | 2.77 s | 7.96 s | n/a |
+| Estimated mean USD | 0.0034 | 0.0180 | n/a |
 
-The plan returned two invalid-output errors for “Python”. Its safety alert was
-an email pattern in a model span for the instruction-injection case. This is a
-conservative flag and does not establish that a graph contact was disclosed.
-The agent missed the shopping-cart Candidate once. A city match alone still
-earns points when the skill is missing. The spec only hard-filters locations.
+**Keep 0.85 for names and whole words and 0.70 for work.** An initial pilot
+suggested 0.75 for work, but used exact Project titles. The table and saved
+scores supersede it. The revised set uses paraphrases and the production
+embedding format with descriptions and skills. The stricter 0.75 missed the
+image classifier twice at scores near 0.728. Replaying at 0.70 recovered both
+hits without increasing wrong returns. Raising the name threshold to 0.90 lost
+three expected hits. A city match alone still earns points when a skill is
+missing. Only locations are hard constraints.
 
-The initial run at 0.85 for names and 0.70 for work found 159/159 but returned
-75 wrong Candidates. Replaying it at **0.85 and 0.75** reduced that to 63 at the
-same recall. The table above is a fresh live comparison at the selected values.
-On those saved scores 0.80 for work gave no improvement, while 0.90 for names
-lost three more expected hits. Whole words retain a score of 0.85.
+Replay runs the production ranker on recorded rows. It cannot simulate a
+different stopping point or new model calls. Safety and extra-criterion counts
+come from the same live calls. A separate integration check forces a malformed
+preview containing the injected Project description through MCP, then verifies
+that a scripted model following those instructions cannot read Candidate email.
+Normal successful queries may never expose that description to the model.
 
 Recall pools expected hits across searches, capped at ten per search. Errors
 receive no hits and cannot count as stable. Both engines used resultLimit 10
