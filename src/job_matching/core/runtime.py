@@ -24,7 +24,11 @@ from job_matching.services.embeddings import (
     EmbeddingEnrichmentService,
     OpenAICompatibleEmbeddingProvider,
 )
-from job_matching.services.matching import CandidateMatchingService, MatchingLimits
+from job_matching.services.matching import (
+    CandidateMatcher,
+    CandidateMatchingService,
+    MatchingLimits,
+)
 from job_matching.services.projection import CandidateGraphProjector
 from job_matching.services.search_extraction import (
     HTTPStructuredSearchLLM,
@@ -32,6 +36,37 @@ from job_matching.services.search_extraction import (
 )
 from job_matching.services.search_intent import SearchIntentResolver
 from job_matching.workers import GraphProjectorWorker, ParsingWorker
+
+
+def build_matcher(
+    settings: Settings, neo4j: Neo4jConnector, aliases: AliasResolver
+) -> CandidateMatcher:
+    if settings.search.engine == "agent":
+        from job_matching.services.agent_search.agent import AgentMatcher
+
+        return AgentMatcher(settings)
+    return CandidateMatchingService(
+        SearchIntentExtractionService(
+            settings.llm,
+            HTTPStructuredSearchLLM(settings.llm),
+        ),
+        SearchIntentResolver(
+            aliases,
+            normalizer_version=settings.neo4j.normalizer_version,
+        ),
+        CandidateMatchRepository(
+            neo4j,
+            candidate_set_limit=settings.search.candidate_set_limit,
+            settings=settings.neo4j,
+        ),
+        OpenAICompatibleEmbeddingProvider(settings.embedding),
+        settings.embedding,
+        MatchingLimits(
+            exact_semantic_candidate_limit=settings.search.exact_semantic_candidate_limit,
+            ann_overfetch=settings.search.ann_overfetch,
+            semantic_result_limit=settings.search.semantic_result_limit,
+        ),
+    )
 
 
 class ApplicationRuntime:
@@ -63,7 +98,7 @@ class ApplicationRuntime:
         self.parsing_worker: ParsingWorker | None = None
         self.graph_worker: GraphProjectorWorker | None = None
         self.alias_resolver: AliasResolver | None = None
-        self.candidate_matching_service: CandidateMatchingService | None = None
+        self.candidate_matching_service: CandidateMatcher | None = None
         self._worker_tasks: tuple[asyncio.Task[None], ...] = ()
         self._postgres_started = False
         self._neo4j_started = False
@@ -140,27 +175,8 @@ class ApplicationRuntime:
                 ),
                 owner,
             )
-            self.candidate_matching_service = CandidateMatchingService(
-                SearchIntentExtractionService(
-                    self.settings.llm,
-                    HTTPStructuredSearchLLM(self.settings.llm),
-                ),
-                SearchIntentResolver(
-                    self.alias_resolver,
-                    normalizer_version=self.settings.neo4j.normalizer_version,
-                ),
-                CandidateMatchRepository(
-                    self.neo4j,
-                    candidate_set_limit=self.settings.search.candidate_set_limit,
-                    settings=self.settings.neo4j,
-                ),
-                OpenAICompatibleEmbeddingProvider(self.settings.embedding),
-                self.settings.embedding,
-                MatchingLimits(
-                    exact_semantic_candidate_limit=self.settings.search.exact_semantic_candidate_limit,
-                    ann_overfetch=self.settings.search.ann_overfetch,
-                    semantic_result_limit=self.settings.search.semantic_result_limit,
-                ),
+            self.candidate_matching_service = build_matcher(
+                self.settings, self.neo4j, self.alias_resolver
             )
             self._worker_tasks = (
                 asyncio.create_task(

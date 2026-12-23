@@ -217,7 +217,24 @@ class CandidateMatch(MatchModel):
     match_summary: list[str] = Field(max_length=20)
 
 
+CriterionKind = Literal[
+    "skill", "role_title", "language", "certification", "certification_issuer",
+    "industry", "employment_type", "city", "country", "experience_years", "work",
+]
+
+
+class Criterion(MatchModel):
+    id: str
+    kind: CriterionKind
+    observed: str
+    strength: RequirementStrength
+    threshold: float | None
+    weight: float
+
+
 class CandidateMatchResponse(MatchModel):
+    outcome: Literal["matched", "no_matches", "no_criteria"] | None = None
+    criteria: list[Criterion] = Field(default_factory=list)
     intent_schema_version: str = Field(max_length=64)
     search_plan_version: str = Field(max_length=64)
     alias_catalog_version: str = Field(max_length=64)

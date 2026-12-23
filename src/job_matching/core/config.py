@@ -194,6 +194,15 @@ class EmbeddingSettings(BaseSettings):
 
 
 class SearchSettings(BaseSettings):
+    engine: Literal["plan", "agent"] = "plan"
+    agent_model: str = ""
+    agent_max_model_calls: int = Field(default=12, ge=1)
+    agent_max_queries: int = Field(default=8, ge=1)
+    agent_timeout_seconds: float = Field(default=60, gt=0)
+    agent_query_timeout_seconds: float = Field(default=10, gt=0)
+    name_threshold: float = Field(default=0.85, ge=0, le=1)
+    word_match_score: float = Field(default=0.85, ge=0, le=1)
+    work_threshold: float = Field(default=0.75, ge=0, le=1)
     candidate_set_limit: int = Field(default=5_000, ge=1, le=100_000)
     exact_semantic_candidate_limit: int = Field(default=200, ge=1, le=10_000)
     ann_overfetch: int = Field(default=10, ge=1, le=100)
@@ -212,6 +221,7 @@ def normalizer_version(levenshtein: float = 0.85, cosine: float = 0.886) -> str:
 
 
 class Neo4jSettings(ProfileSettings):
+    mcp_url: str = "http://neo4j-mcp:8000"
     uri: str = "bolt://localhost:7687"
     username: str = "neo4j"
     password: SecretStr = Field(default_factory=lambda: SecretStr(""))

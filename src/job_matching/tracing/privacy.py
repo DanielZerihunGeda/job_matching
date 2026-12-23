@@ -51,6 +51,10 @@ _CONTACT = re.compile(
 MAX_BYTES = 32 * 1024
 
 
+def contains_contact(value: str) -> bool:
+    return any(match.lastgroup != "DATE" for match in _CONTACT.finditer(value))
+
+
 def _truncate(masked: str, original: str, limit: int) -> str:
     digest = hashlib.sha256(original.encode()).hexdigest()
     return (

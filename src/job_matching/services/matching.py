@@ -44,6 +44,10 @@ from job_matching.tracing import current_stage, set_trace
 from job_matching.tracing import stage as trace_stage
 
 
+class CandidateMatcher(Protocol):
+    async def match(self, request: CandidateMatchRequest) -> CandidateMatchResponse: ...
+
+
 class SearchRepository(Protocol):
     async def eligible_candidate_ids(self, hard: list[PlanSignal]) -> list[str]: ...
     async def candidate_facts(

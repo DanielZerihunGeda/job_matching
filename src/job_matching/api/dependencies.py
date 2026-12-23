@@ -7,7 +7,7 @@ from fastapi import Depends, Request
 from job_matching.db import Neo4jConnector, PostgresConnector
 from job_matching.repositories import IngestionRepository
 from job_matching.security.clamav import ClamAVClient
-from job_matching.services.matching import CandidateMatchingService
+from job_matching.services.matching import CandidateMatcher
 
 
 async def get_neo4j(request: Request) -> Neo4jConnector:
@@ -50,7 +50,7 @@ IngestionRepositoryDep = Annotated[
 ClamAVDep = Annotated[ClamAVClient, Depends(get_clamav)]
 
 
-async def get_candidate_matching_service(request: Request) -> CandidateMatchingService:
+async def get_candidate_matching_service(request: Request) -> CandidateMatcher:
     service = getattr(request.app.state.runtime, "candidate_matching_service", None)
     if service is None:
         service = getattr(request.app.state, "candidate_matching_service", None)
@@ -60,7 +60,7 @@ async def get_candidate_matching_service(request: Request) -> CandidateMatchingS
 
 
 CandidateMatchingServiceDep = Annotated[
-    CandidateMatchingService, Depends(get_candidate_matching_service)
+    CandidateMatcher, Depends(get_candidate_matching_service)
 ]
 
 __all__ = [

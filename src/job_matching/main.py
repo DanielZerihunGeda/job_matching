@@ -26,7 +26,7 @@ from job_matching.observability import (
 from job_matching.repositories import IngestionRepository
 from job_matching.security.body_limit import RequestBodyLimitMiddleware
 from job_matching.security.clamav import ClamAVClient
-from job_matching.services.matching import CandidateMatchingService
+from job_matching.services.matching import CandidateMatcher
 from job_matching.tracing.http import instrument
 
 
@@ -38,7 +38,7 @@ def create_app(
     ingestion_repository: IngestionRepository | None = None,
     clamav_client: ClamAVClient | None = None,
     runtime: ApplicationRuntime | None = None,
-    candidate_matching_service: CandidateMatchingService | None = None,
+    candidate_matching_service: CandidateMatcher | None = None,
 ) -> FastAPI:
     resolved = settings or get_settings()
     configure_logging()

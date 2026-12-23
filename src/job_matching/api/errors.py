@@ -31,6 +31,8 @@ _MESSAGES = {
     ErrorCode.NEO4J_TIMEOUT: "Candidate search storage timed out.",
     ErrorCode.VECTOR_INDEX_INCOMPATIBLE: "Candidate semantic indexes are incompatible.",
     ErrorCode.SEARCH_CAPACITY_EXCEEDED: "The candidate pool exceeds the configured search bound.",
+    ErrorCode.SEARCH_AGENT_FAILED: "Candidate search could not finish. Please retry.",
+    ErrorCode.LLM_RATE_LIMITED: "The language model service is busy. Please retry.",
 }
 
 
