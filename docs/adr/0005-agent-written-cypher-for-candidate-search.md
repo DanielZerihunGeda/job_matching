@@ -1,6 +1,6 @@
 # ADR 0005: An agent writes the Cypher for candidate search
 
-Status: accepted, not yet implemented
+Status: accepted. ADR 0006 replaces the single query per request with one per batch.
 
 Spec: `.scratch/agentic-candidate-search/spec.md`
 
