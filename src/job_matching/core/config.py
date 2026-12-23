@@ -196,8 +196,9 @@ class EmbeddingSettings(BaseSettings):
 class SearchSettings(BaseSettings):
     engine: Literal["plan", "agent"] = "plan"
     agent_model: str = ""
-    agent_max_model_calls: int = Field(default=12, ge=1)
-    agent_max_queries: int = Field(default=8, ge=1)
+    agent_batch_concurrency: int = Field(default=5, ge=1)
+    agent_batch_max_queries: int = Field(default=3, ge=1)
+    agent_batch_timeout_seconds: float = Field(default=25, gt=0)
     agent_timeout_seconds: float = Field(default=60, gt=0)
     agent_query_timeout_seconds: float = Field(default=10, gt=0)
     name_threshold: float = Field(default=0.85, ge=0, le=1)

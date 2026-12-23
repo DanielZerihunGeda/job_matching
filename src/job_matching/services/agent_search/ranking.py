@@ -118,3 +118,25 @@ def rank(
     matches.sort(key=lambda m: (-m.final_score, -m.evidence_coverage, m.candidate_id))
     unmet = [c for c in criteria if c.strength == "mandatory" and c.id not in met]
     return Ranking(matches[: request.result_limit], unmet, considered, has_score)
+
+
+def merge_rows(
+    groups: Sequence[dict[str, Row]], criteria: Sequence[Criterion]
+) -> list[Row]:
+    """Missing evidence in any batch counts as zero, with its original weight."""
+    merged: dict[str, dict[str, Evidence]] = {}
+    for group in groups:
+        for candidate, row in group.items():
+            merged.setdefault(candidate, {}).update(
+                (entry.criterion_id, entry) for entry in row.evidence
+            )
+    return [
+        Row(
+            candidateId=candidate,
+            evidence=[
+                entries.get(c.id) or Evidence(criterionId=c.id, matched=None, score=0)
+                for c in criteria
+            ],
+        )
+        for candidate, entries in merged.items()
+    ]

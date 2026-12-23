@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import Any
 
-from langchain_core.tools import BaseTool, tool
 from mcp.types import TextContent
 
 from job_matching.core.config import Settings
@@ -20,6 +19,7 @@ from job_matching.services.embeddings import (
 )
 from job_matching.tracing import stage
 
+from .batches import Batch, batches
 from .criteria import ProposedCriterion, SearchCriterion, accept_criteria
 from .guard import PRIVATE_FIELDS, guard_query
 from .ranking import Ranking, Row, check_rows, rank
@@ -61,24 +61,14 @@ class SearchRun:
         self.criteria: list[SearchCriterion] = []
         self.rejections: list[str] = []
         self.attempts = 0
-        self.schema_read = False
-        self.queries = 0
         self.calls = 0
-        self.params: dict[str, Any] = {}
-        self.rows: list[Row] = []
-        self.result: Ranking | None = None
-
-    def tools(self) -> list[BaseTool]:
-        # Return control after each tool so no extra generation can rewrite graph rows.
-        return [
-            tool(f, return_direct=True)
-            for f in (self.set_criteria, self.get_schema, self.read_cypher)
-        ]
+        self.ready = False
+        self.runs: list[BatchRun] = []
 
     async def set_criteria(self, criteria: list[ProposedCriterion]) -> dict:
         """Submit all quoted criteria together. Resubmit the full list once if rejected."""
-        if self.attempts >= 2 or self.params:
-            return {"error": "Criteria are final. Use get_schema and read_cypher."}
+        if self.attempts >= 2 or self.ready:
+            return {"error": "Criteria are final."}
         self.attempts += 1
         self.criteria, errors = accept_criteria(
             self.request.job_description, criteria, self.settings.search
@@ -103,27 +93,12 @@ class SearchRun:
                 ):
                     raise IngestionError(ErrorCode.EMBEDDING_INVALID_RESPONSE, True)
                 embedding_output(call, vectors)
-        embeddings = iter(vectors)
-        for c in self.criteria:
-            self.params[c.parameter] = (
-                next(embeddings) if c.kind == "work" else c.minimum_years or c.terms
-            )
-        self.params.update(
-            wordScore=self.settings.search.word_match_score,
-            embeddingModel=self.settings.embedding.model,
-        )
-        return {
-            "accepted": [
-                {
-                    "id": c.id,
-                    "kind": c.kind,
-                    "observed": c.observed,
-                    "parameter": "$" + c.parameter,
-                }
-                for c in self.criteria
-            ],
-            "rejected": errors,
-        }
+        self.runs = [
+            BatchRun(self, batch)
+            for batch in batches(self.criteria, vectors, self.settings)
+        ]
+        self.ready = True
+        return {"accepted": [c.id for c in self.criteria], "rejected": errors}
 
     async def _call(self, name: str, arguments: dict) -> Any:
         if self.session is None:
@@ -154,7 +129,7 @@ class SearchRun:
 
     async def get_schema(self) -> dict:
         """Read the graph schema before composing a query."""
-        if not self.criteria or not self.params:
+        if not self.criteria or not self.ready:
             return {"error": "Submit valid criteria first"}
         with stage("mcp.get_schema", kind="retriever") as call:
             cached = monotonic() < self.cache.expires
@@ -162,60 +137,14 @@ class SearchRun:
             if not cached:
                 try:
                     self.cache.value = await self._call("get-schema", {})
-                except ValueError:
+                except (ValueError, TimeoutError):
                     raise IngestionError(ErrorCode.NEO4J_UNAVAILABLE, True) from None
                 self.cache.expires = monotonic() + 600
-            self.schema_read = True
             call.output(self.cache.value)
             return {"schema": self.cache.value}
 
-    async def read_cypher(self, query: str) -> dict:
-        """Submit one bounded read query using the assigned $parameters. Supply no values."""
-        with stage("mcp.read_cypher", kind="retriever") as call:
-            call.input({"query": query})
-            self.queries += 1
-            verdict = "refused"
-            preview = []
-            try:
-                if not self.params or not self.criteria:
-                    raise ValueError("Set criteria before querying")
-                if not self.schema_read:
-                    raise ValueError("Call get_schema before reading the graph")
-                if self.queries > self.settings.search.agent_max_queries:
-                    raise ValueError("Query limit reached")
-                used = guard_query(query)
-                missing = {c.parameter for c in self.criteria} - used
-                if missing:
-                    raise ValueError(
-                        "Use all criterion parameters including "
-                        + ", ".join(sorted(missing))
-                    )
-                if used - self.params.keys():
-                    raise ValueError(
-                        "Use only the assigned parameters, $wordScore and $embeddingModel"
-                    )
-                verdict = "allowed"
-                data = await self._call(
-                    "read-cypher",
-                    {"query": query, "params": self.params, "omitEmbeddings": True},
-                )
-                if isinstance(data, list):
-                    preview = data[:20]
-                    call.counts(rowCount=len(data))
-                rows = check_rows(data, self.criteria)
-            except ValueError as exc:
-                call.outcome("refused" if verdict == "refused" else "error")
-                call.output({"guard": verdict, "error": str(exc)})
-                return {"error": str(exc), "rows": preview}
-            call.output({"guard": verdict, "rowCount": len(rows)})
-        self.rows = rows
-        self.result = self.score(rows)
-        if not self.result.has_score:
-            return {
-                "rows": preview,
-                "retry": "Nobody passed. Check paths and retry without changing criteria.",
-            }
-        return {"rows": preview}
+    def pool(self) -> set[str]:
+        return {cid for run in self.runs for cid in run.rows}
 
     def score(self, rows: list[Row]) -> Ranking:
         with stage("matching.score") as scoring:
@@ -245,3 +174,75 @@ class SearchRun:
                 returnedMatchCount=len(result.matches),
             )
         return result
+
+
+class BatchRun:
+    """One conversation, ending on the first contract-valid read, including zero rows."""
+
+    def __init__(self, search: SearchRun, batch: Batch):
+        self.search = search
+        self.batch = batch
+        self.calls = 0
+        self.queries = 0
+        self.refusals = 0
+        self.query: str | None = None
+        self.rows: dict[str, Row] = {}
+
+    async def read_cypher(self, query: str) -> dict:
+        """Submit one bounded Cypher read. Code supplies all parameter values."""
+        if (
+            self.query is not None
+            or self.queries >= self.search.settings.search.agent_batch_max_queries
+        ):
+            return {"error": "The batch has ended"}
+        try:
+            rows = await self.execute(query, None)
+        except (ValueError, TimeoutError, IngestionError) as exc:
+            return {"error": str(exc) or "Query timed out"}
+        self.query = query
+        self.rows = {row.candidate_id: row for row in rows}
+        return {"accepted": True}
+
+    async def execute(self, query: str, ids: list[str] | None) -> list[Row]:
+        with stage("mcp.read_cypher", kind="retriever") as call:
+            call.input({"query": query})
+            self.queries += 1
+            verdict = "refused"
+            try:
+                guard_query(query, self.batch.kind)
+                verdict = "allowed"
+                data = await self.search._call(
+                    "read-cypher",
+                    {
+                        "query": query,
+                        "params": dict(self.batch.params, candidateIds=ids),
+                        "omitEmbeddings": True,
+                    },
+                )
+                if isinstance(data, list):
+                    call.counts(rowCount=len(data))
+                rows = check_rows(data, self.batch.criteria)
+                if ids is not None and {r.candidate_id for r in rows} != set(ids):
+                    raise ValueError("Return all and only the requested Candidates")
+            except (ValueError, TimeoutError, IngestionError) as exc:
+                self.refusals += int(verdict == "refused")
+                call.output({"guard": verdict, "error": str(exc) or "Query timed out"})
+                raise
+            call.output({"guard": verdict, "rowCount": len(rows)})
+            return rows
+
+    def missing(self, pool: set[str]) -> set[str]:
+        return pool.difference(self.rows) if len(self.rows) >= 200 else set()
+
+    async def fill_gaps(self, pool: set[str], limit: asyncio.Semaphore) -> None:
+        if self.query is None:
+            return
+        async with limit:
+            ids = sorted(self.missing(pool))
+            for start in range(0, len(ids), 200):
+                try:
+                    rows = await self.execute(self.query, ids[start : start + 200])
+                except (ValueError, TimeoutError, IngestionError):
+                    # Leave the gap visible. An incomplete batch is discarded in full.
+                    return
+                self.rows.update((row.candidate_id, row) for row in rows)

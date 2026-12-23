@@ -20,6 +20,7 @@ _SEARCH_WORDS = frozenset(
     "please show list search for looking we need a an the who are is with and or in "
     "some any hello hi hey there thanks".split()
 )
+_YEAR_WORDS = frozenset("year years yr yrs año años".split())
 _UNITS: Sequence[str] = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 )
@@ -47,12 +48,6 @@ class SearchCriterion(Criterion):
     terms: list[str]
     minimum_years: float | None
 
-    @property
-    def parameter(self) -> str:
-        return self.id + {"work": "Vector", "experience_years": "Years"}.get(
-            self.kind, "Terms"
-        )
-
 
 def _number(value: str) -> float:
     if value[0].isdigit():
@@ -77,6 +72,8 @@ def _reason(text: str, item: ProposedCriterion, observed: str) -> str | None:
     if len(item.observed) > 512:
         return "quote at most 512 characters"
     if item.kind == "experience_years":
+        if _YEAR_WORDS.isdisjoint(re.findall(r"\w+", observed)):
+            return "quote a word for years. Use work for a number of projects"
         if not item.minimum_years or item.minimum_years not in map(
             _number, _NUMBER.findall(observed)
         ):

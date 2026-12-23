@@ -1,11 +1,11 @@
 # ADR 0005: An agent writes the Cypher for candidate search
 
-Status: accepted. ADR 0006 replaces the single query per request with one per batch.
+Status: implemented for the opt-in agent. ADR 0006 replaces the single query per request with one per batch.
 
 Spec: `.scratch/agentic-candidate-search/spec.md`
 
-Reverses the README's determinism guarantee ("The LLM never writes Cypher"). The
-README changes when the agent becomes the default (issue 10).
+The agent can generate different Cypher on repeat searches. The plan engine stays
+the default pending the evaluation and human approval in issue 10.
 
 ## Context
 

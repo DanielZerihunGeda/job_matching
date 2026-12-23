@@ -1,6 +1,6 @@
 # ADR 0006: Candidate search runs one small query per kind of Criterion
 
-Status: accepted, not yet implemented
+Status: implemented for the opt-in agent. Default rollout is gated by issue 10.
 
 Changes one part of ADR 0005: "a tailored query per request" becomes one query per
 batch. The rest of ADR 0005 stands: the agent writes the Cypher, code decides what counts.

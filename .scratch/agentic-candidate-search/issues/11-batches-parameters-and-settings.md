@@ -23,7 +23,13 @@ function: no model, no database.
 
 ## Acceptance criteria
 
-- [ ] The 19 criteria from the failed search (10 kinds) give 10 batches, and every Criterion is in exactly one.
-- [ ] Forty skills give one batch.
-- [ ] `minimumYears` arrives as `years`, and vectors have the configured length.
-- [ ] No criteria give no batches.
+- [x] The 19 criteria from the failed search (10 kinds) give 10 batches, and every Criterion is in exactly one.
+- [x] Forty skills give one batch.
+- [x] `minimumYears` arrives as `years`, and vectors have the configured length.
+- [x] No criteria give no batches.
+
+## Comments
+
+The original private Job Description is not stored. The regression uses 19
+synthetic criteria across ten kinds, preserving the size and grouping of the
+failure. The full evaluation also exercises all eleven kinds.

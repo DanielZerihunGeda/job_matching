@@ -224,6 +224,7 @@ CriterionKind = Literal[
 
 
 class Criterion(MatchModel):
+    searched: bool = True
     id: str
     kind: CriterionKind
     observed: str

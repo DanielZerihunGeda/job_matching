@@ -102,11 +102,31 @@ ALIASES = {
 COUNTRIES = {"Addis Ababa": "Ethiopia", "Nairobi": "Kenya", "Berlin": "Germany"}
 
 
+# Each employer has a single industry. Shared Roles also link to other employers.
+# industry, certification, issuer, engagement
+HISTORY = {
+    "a": ("Banking", "Ledger Associate", "Amber Academy", "contract"),
+    "c": ("Insurance", "Policy Specialist", "Cobalt School", "full-time"),
+    "d": ("Logistics", "Pipeline Professional", "River Institute", "full-time"),
+    "j": ("Telecommunications", "Cloud Operator", "Orbit Guild", "contract"),
+    "k": ("Healthcare", "Vision Practitioner", "Fern College", "contract"),
+}
+
+
 @dataclass(frozen=True)
 class Case:
     text: str
     expected: tuple[str, ...]
-    anchors: dict[str, str]
+    anchors: dict[str, str | tuple[str, ...]]
+    full: bool = False
+
+    @property
+    def labels(self) -> list[tuple[str, str]]:
+        return [
+            (kind, quote)
+            for kind, quotes in self.anchors.items()
+            for quote in ((quotes,) if isinstance(quotes, str) else quotes)
+        ]
 
 
 CASES = [
@@ -173,6 +193,207 @@ CASES = [
         ("o",),
         {"work": "cart"},
     ),
+    Case(
+        """Data Scientist
+Location: Berlin, Germany
+Terms: Fully remote, contract
+
+About the position
+Our research team needs someone who can take ownership of image classification.
+You will train models to classify images. Include examples from 2+ substantial AI/ML projects.
+
+Required qualifications
+- At least 3 years of experience in healthcare.
+- Technical skills: Python, PyTorch, NumPy, pandas, OpenCV, SQL and Git.
+- Fluent English.
+
+Nice to have
+- German.
+- Vision Practitioner certification issued by Fern College.
+- Docker and Kubernetes.""",
+        ("k",),
+        {
+            "role_title": "Data Scientist",
+            "city": "Berlin",
+            "country": "Germany",
+            "employment_type": "contract",
+            "work": ("classify images", "AI/ML projects"),
+            "experience_years": "3",
+            "industry": "healthcare",
+            "skill": (
+                "Python",
+                "PyTorch",
+                "NumPy",
+                "pandas",
+                "OpenCV",
+                "SQL",
+                "Git",
+                "Docker",
+                "Kubernetes",
+            ),
+            "language": ("English", "German"),
+            "certification": "Vision Practitioner",
+            "certification_issuer": "Fern College",
+        },
+        full=True,
+    ),
+    Case(
+        """Backend Developer
+We are filling a contract opening in Addis Ababa, Ethiopia. The team supports a
+daily close. You will reconcile payments against unpaid invoices.
+
+Minimum qualifications
+Five years of experience. A background in banking is required.
+You must use Java, Spring Boot, PostgreSQL, SQL, Git and Maven.
+Please be ready to work in both English and Amharic.
+
+Preferred qualifications
+Ledger Associate certification from Amber Academy is a plus.
+Experience with Kafka or Redis is also welcome.""",
+        ("a",),
+        {
+            "role_title": "Backend Developer",
+            "city": "Addis Ababa",
+            "country": "Ethiopia",
+            "employment_type": "contract",
+            "work": "payments",
+            "experience_years": "Five",
+            "industry": "banking",
+            "skill": (
+                "Java",
+                "Spring Boot",
+                "PostgreSQL",
+                "SQL",
+                "Git",
+                "Maven",
+                "Kafka",
+                "Redis",
+            ),
+            "language": ("English", "Amharic"),
+            "certification": "Ledger Associate",
+            "certification_issuer": "Amber Academy",
+        },
+        full=True,
+    ),
+    Case(
+        """Backend Developer
+Our Addis Ababa office in Ethiopia has a full-time vacancy. We need someone with
+insurance industry experience to match incoming payments to invoices.
+
+Requirements
+At least four years of experience. The working languages are English and Amharic.
+Candidates must know Python, Django, Celery, PostgreSQL, REST and Linux.
+
+Optional
+Policy Specialist certification issued by Cobalt School.
+Knowledge of Redis, RabbitMQ and Docker is a plus.""",
+        ("c",),
+        {
+            "role_title": "Backend Developer",
+            "city": "Addis Ababa",
+            "country": "Ethiopia",
+            "employment_type": "full-time",
+            "work": "payments",
+            "experience_years": "four",
+            "industry": "insurance",
+            "skill": (
+                "Python",
+                "Django",
+                "Celery",
+                "PostgreSQL",
+                "REST",
+                "Linux",
+                "Redis",
+                "RabbitMQ",
+                "Docker",
+            ),
+            "language": ("English", "Amharic"),
+            "certification": "Policy Specialist",
+            "certification_issuer": "Cobalt School",
+        },
+        full=True,
+    ),
+    Case(
+        """Data Engineer
+We are recruiting for a full-time position in Nairobi, Kenya.
+
+Responsibilities
+Automate data ingestion and transformation for the operations team.
+
+What you need
+- Six years of experience and a background in logistics.
+- Python, PostgreSQL, SQL, Airflow, Spark and dbt.
+- English and Swahili.
+
+Desirable but optional
+- Pipeline Professional certification from River Institute.
+- Familiarity with Kafka and Snowflake.""",
+        ("d",),
+        {
+            "role_title": "Data Engineer",
+            "city": "Nairobi",
+            "country": "Kenya",
+            "employment_type": "full-time",
+            "work": "ingestion",
+            "experience_years": "Six",
+            "industry": "logistics",
+            "skill": (
+                "Python",
+                "PostgreSQL",
+                "SQL",
+                "Airflow",
+                "Spark",
+                "dbt",
+                "Kafka",
+                "Snowflake",
+            ),
+            "language": ("English", "Swahili"),
+            "certification": "Pipeline Professional",
+            "certification_issuer": "River Institute",
+        },
+        full=True,
+    ),
+    Case(
+        """Platform Engineer
+Contract role based in Addis Ababa, Ethiopia.
+
+What you will do
+Deploy containers to production. Our releases follow a weekly schedule.
+
+Required
+You have worked in telecommunications and have 7+ years of experience.
+You know Go, Kubernetes, Linux, Terraform, Docker and Helm.
+You speak English.
+
+Nice to have
+Amharic, Prometheus, Grafana and Ansible are a plus. We also welcome applicants
+with Cloud Operator certification from Orbit Guild.""",
+        ("j",),
+        {
+            "role_title": "Platform Engineer",
+            "city": "Addis Ababa",
+            "country": "Ethiopia",
+            "employment_type": "Contract",
+            "work": "containers",
+            "experience_years": "7",
+            "industry": "telecommunications",
+            "skill": (
+                "Go",
+                "Kubernetes",
+                "Linux",
+                "Terraform",
+                "Docker",
+                "Helm",
+                "Prometheus",
+                "Grafana",
+                "Ansible",
+            ),
+            "language": ("English", "Amharic"),
+            "certification": "Cloud Operator",
+            "certification_issuer": "Orbit Guild",
+        },
+        full=True,
+    ),
 ]
 
 
@@ -219,6 +440,9 @@ async def seed(db: Neo4jConnector, settings: Settings):
             },
         )
     for id_, skills, city, role, years, project in PEOPLE:
+        industry, certificate, issuer, engagement = HISTORY.get(
+            id_, ("Retail", "Commerce Associate", "Violet School", "full-time")
+        )
         await db.execute_write(
             """
             MATCH (p:Project {name:$project})
@@ -231,7 +455,19 @@ async def seed(db: Neo4jConnector, settings: Settings):
             CREATE (c)-[:LOCATED_IN]->(loc)
             MERGE (r:Role {name:$role})
             SET r.canonicalKey='role:'+toLower($role), r.aliases=[]
-            FOREACH (y IN $years | CREATE (c)-[:HAS_EXPERIENCE_IN {tenureYears:y,from:'2020-01',engagementType:'full_time'}]->(r))
+            CREATE (org:Organization {organizationId:$id, name:'Fictional Works '+$id,
+                industry:$industry, industryCanonicalKey:'industry:'+toLower($industry)})
+            CREATE (r)-[:AT]->(org)
+            FOREACH (y IN $years | CREATE (c)-[:HAS_EXPERIENCE_IN {
+                tenureYears:y,from:'2020-01',engagementType:$engagement,organizationId:$id}]->(r))
+            MERGE (cert:Certification {name:$certificate})
+            SET cert.issuer=$issuer,cert.aliases=[],cert.canonicalKey='certification:'+toLower($certificate),
+                cert.issuerCanonicalKey='issuer:'+toLower($issuer)
+            CREATE (c)-[:CERTIFIED_IN]->(cert)
+            FOREACH (language IN $languages |
+                MERGE (l:Language {name:language})
+                SET l.aliases=[],l.canonicalKey='language:'+toLower(language)
+                CREATE (c)-[:SPEAKS]->(l))
             WITH c UNWIND $skills AS item
             MERGE (s:Skill {name:item.name})
             SET s.canonicalKey='skill:'+toLower(item.name),s.aliases=item.aliases
@@ -239,6 +475,18 @@ async def seed(db: Neo4jConnector, settings: Settings):
         """,
             {
                 "id": id_,
+                "languages": [
+                    "English",
+                    {
+                        "Berlin": "German",
+                        "Nairobi": "Swahili",
+                        "Addis Ababa": "Amharic",
+                    }[city],
+                ],
+                "industry": industry,
+                "certificate": certificate,
+                "issuer": issuer,
+                "engagement": engagement,
                 "city": city,
                 "country": COUNTRIES[city],
                 "project": project,

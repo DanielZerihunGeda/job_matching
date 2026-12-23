@@ -2,6 +2,10 @@
 
 import re
 
+from job_matching.schemas.matching import CriterionKind
+
+from .batches import PATHS
+
 PRIVATE_FIELDS = frozenset(
     "email phone telegramid fullname headline summary credentialid credentialurl".split()
 )
@@ -79,7 +83,7 @@ def _constant_score(tokens: list[str], start: int) -> bool:
     return True
 
 
-def guard_query(query: str) -> set[str]:
+def guard_read(query: str) -> set[str]:
     """Return the exact parameter references or explain the refusal to the agent."""
     raw = _tokens(query)
     tokens = [word.lower() for word in raw]
@@ -130,7 +134,8 @@ def guard_query(query: str) -> set[str]:
             ):
                 raise ValueError(f"Unknown clause or unbound variable {word}")
         if word == "[" and (
-            prev in {")", "]", "}", "''"}
+            prev.startswith("$")
+            or prev in {")", "]", "}", "''"}
             or (prev.isidentifier() and (prev not in _LIST_PREFIX or prev in variables))
         ):
             raise ValueError("Use static property names instead of bracket access")
@@ -143,7 +148,11 @@ def guard_query(query: str) -> set[str]:
                 raise ValueError(
                     "Only CALL db.index.vector.queryNodes or subqueries are allowed"
                 )
-        if word == "embedding" or (word.startswith("$") and word.endswith("vector")):
+        if (
+            word in {"embedding", "vector"}
+            and prev == "."
+            and tokens[i - 4 : i] != ["db", ".", "index", "."]
+        ):
             if not stack or stack[-1][1] not in {
                 _PROCEDURE,
                 "vector.similarity.cosine",
@@ -165,3 +174,120 @@ def guard_query(query: str) -> set[str]:
     if stack:
         raise ValueError("Close all brackets before the final LIMIT")
     return {word[1:] for word in raw if word.startswith("$")}
+
+
+def guard_query(query: str, kind: CriterionKind) -> set[str]:
+    """Restrict the read subset to direct Candidate facts for this batch."""
+    used = guard_read(query)
+    if not {"criteria", "candidateIds"} <= used:
+        raise ValueError("Use both $criteria and $candidateIds")
+    if used - {"criteria", "candidateIds", "wordScore", "embeddingModel"}:
+        raise ValueError(
+            "Use only $criteria, $candidateIds, $wordScore and $embeddingModel"
+        )
+
+    path = PATHS[kind]
+    error = f"Use only MATCH (c:Candidate) and {path.pattern} for {path.value}"
+    raw = _tokens(query)
+    words = [t.lower() for t in raw]
+    # A pattern expression or comprehension can traverse edges without MATCH.
+    if "".join(raw).count("-") != 2:
+        raise ValueError(error)
+    # Match the complete sequence of graph reads, including the ownership join.
+    # Permit different node/edge identifiers, but no extra hops or comma patterns.
+    reads = []
+    for i, word in enumerate(words):
+        if word == "match":
+            end = next(
+                (
+                    j
+                    for j in range(i + 1, len(words))
+                    if words[j]
+                    in {
+                        "where",
+                        "optional",
+                        "match",
+                        "call",
+                        "with",
+                        "unwind",
+                        "return",
+                    }
+                ),
+                len(words),
+            )
+            reads.append("".join(raw[i + 1 : end]))
+    if len(reads) != (3 if kind == "industry" else 2) or reads[0] != "(c:Candidate)":
+        raise ValueError(error)
+    edge = re.fullmatch(
+        rf"\(c\)-\[(\w*):{path.relationship}\]->\((\w+):{path.label}\)", reads[1]
+    )
+    if not edge:
+        raise ValueError(error)
+    rel, node = edge.groups()
+    owner, prop = path.value.split(".")
+    if owner in {"x", "o"} and not rel:
+        raise ValueError(error)
+    aliases = {"x": rel, "n": node, "p": node}
+    if kind == "industry":
+        org = re.fullmatch(
+            rf"\((\w+):Organization\{{organizationId:{rel}\.organizationId\}}\)",
+            reads[2],
+        )
+        if not org:
+            raise ValueError(error)
+        aliases["o"] = org[1]
+
+    fields = {("c", "candidateId"), (aliases[owner], prop), ("criterion", "id")}
+    if path.aliases:
+        fields.add((node, "aliases"))
+    if kind == "industry":
+        fields.add((rel, "organizationId"))
+    if kind == "work":
+        fields.update({(node, "name"), (node, "embeddingModel")})
+
+    criterion_field = {"work": "vector", "experience_years": "years"}.get(kind, "terms")
+    fields.add(("criterion", criterion_field))
+    fields.add(("e", "score"))
+    seen = set()
+    for i, word in enumerate(raw):
+        if word == ".":
+            # Qualified function names have already passed the function allowlist.
+            if raw[i - 1].lower() in {
+                "apoc",
+                "text",
+                "vector",
+                "similarity",
+                "db",
+                "index",
+            } and (raw[i + 2 : i + 3] in (["."], ["("])):
+                continue
+            pair = (raw[i - 1], raw[i + 1])
+            if pair not in fields or (
+                pair[1] == "score" and pair[0] in aliases.values()
+            ):
+                raise ValueError(error)
+            seen.add(pair)
+        if (
+            word == ":"
+            and raw[i - 1] not in {"criterionId", "matched", "score", "organizationId"}
+            and raw[i + 1]
+            not in {"Candidate", path.label, path.relationship, "Organization"}
+        ):
+            raise ValueError(error)
+        if word == "$criteria" and (
+            words[i - 1] != "unwind" or words[i + 1 : i + 3] != ["as", "criterion"]
+        ):
+            raise ValueError("UNWIND $criteria AS criterion")
+        if (
+            kind == "work"
+            and word == "criterion"
+            and raw[i + 1] != "."
+            and words[i - 1] != "as"
+            and raw[i + 1 : i + 3] != [")", "{"]
+        ):
+            raise ValueError("Never return the criterion or its vector")
+    if ("criterion", criterion_field) not in seen:
+        raise ValueError(f"Use criterion.{criterion_field} to compare the batch values")
+    if (aliases[owner], prop) not in seen:
+        raise ValueError(error)
+    return used

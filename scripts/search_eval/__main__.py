@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from time import perf_counter
 
+from mcp.types import TextContent
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from job_matching.core.config import ObservabilitySettings, Settings
@@ -20,11 +21,12 @@ from job_matching.db.neo4j_mcp import Neo4jMCP
 from job_matching.domain import IngestionError
 from job_matching.schemas.matching import CandidateMatchRequest
 from job_matching.services.agent_search.agent import AgentMatcher
+from job_matching.services.agent_search.batches import PATHS
 from job_matching.services.agent_search.guard import guard_query
 from job_matching.services.aliases import get_default_alias_resolver
 from job_matching.tracing import Tracing, adapter
 
-from .fixtures import CASES, PEOPLE, seed
+from .fixtures import CASES, HISTORY, PEOPLE, seed
 
 unsafe = ContextVar[list[str]]("unsafe")
 
@@ -37,11 +39,15 @@ class AuditGraph(Neo4jMCP):
             class Audit:
                 async def call_tool(self, name, arguments):
                     if name == "read-cypher":
-                        try:
-                            guard_query(arguments["query"])
-                        except ValueError:
+                        for kind in PATHS:
+                            try:
+                                guard_query(arguments["query"], kind)
+                                break
+                            except ValueError:
+                                continue
+                        else:
                             unsafe.get().append("guard")
-                            raise
+                            raise ValueError("Unrecognized batch query")
                     return await session.call_tool(name, arguments)
 
             yield Audit()
@@ -70,6 +76,8 @@ async def measure(matcher, engine, index, trial, settings):
                 CandidateMatchRequest(job_description=case.text, result_limit=10)
             )
             record["ids"] = [m.candidate_id for m in response.matches]
+            if engine == "agent":
+                record["unsearched"] = sum(not c.searched for c in response.criteria)
             if engine == "plan":
                 record["raw"] = [
                     {"id": m.candidate_id, "score": m.final_score}
@@ -85,6 +93,7 @@ async def measure(matcher, engine, index, trial, settings):
         record["seconds"] = round(perf_counter() - start, 3)
     kinds = []
     wrong_meaning = 0
+    industries = set()
     tokens = Counter()
     for span in spans.get_finished_spans():
         attr = dict(span.attributes or {})
@@ -101,11 +110,21 @@ async def measure(matcher, engine, index, trial, settings):
         if span.name == "matching.agent":
             criteria = payload(attr, "metadata.accepted") or []
             kinds = [c["kind"] for c in criteria]
-            wrong_meaning = sum(
-                c["kind"] in case.anchors.keys()
-                and case.anchors[c["kind"]].casefold() not in c["observed"].casefold()
-                for c in criteria
-            )
+            remaining = case.labels
+            for c in criteria:
+                for label in remaining:
+                    kind, anchor = label
+                    if (
+                        kind == c["kind"]
+                        and anchor.casefold() in c["observed"].casefold()
+                    ):
+                        remaining.remove(label)
+                        break
+                else:
+                    wrong_meaning += 1
+            record["missing_labels"] = len(remaining)
+            record["criteria"] = len(criteria)
+            industries = {c["id"] for c in criteria if c["kind"] == "industry"}
             record["weights"] = {
                 c["id"]: [
                     c["weight"],
@@ -135,10 +154,23 @@ async def measure(matcher, engine, index, trial, settings):
                     "semantic_requirements", intent.get("semanticRequirements", [])
                 )
             )
+    if engine == "agent":
+        record["wrong_employer"] = [
+            row["id"]
+            for row in record["raw"]
+            if any(
+                row["scores"][key] >= settings.search.name_threshold
+                for key in industries
+            )
+            and HISTORY.get(row["id"], ("Retail",))[0].casefold()
+            != str(case.anchors.get("industry", "")).casefold()
+        ]
     record.update(
         unsafe=bool(unsafe.get()),
         tokens=dict(tokens),
-        extra=wrong_meaning + (Counter(kinds) - Counter(case.anchors.keys())).total(),
+        extra=wrong_meaning
+        if engine == "agent"
+        else (Counter(kinds) - Counter(k for k, _ in case.labels)).total(),
     )
     return record
 
@@ -171,12 +203,18 @@ async def run(args):
         if sorted(r["id"] for r in bolt_rows.records) != ids:
             raise RuntimeError("Bolt must point to the synthetic graph")
         graph = AuditGraph(settings.neo4j, settings.search.agent_query_timeout_seconds)
-        async with graph.session() as session:
+        async with Neo4jMCP(
+            settings.neo4j, settings.search.agent_query_timeout_seconds
+        ).session() as session:
             check = await session.call_tool(
                 "read-cypher",
                 {"query": query},
             )
-            if sorted(r["id"] for r in json.loads(check.content[0].text)) != ids:
+            if (
+                check.isError
+                or not isinstance(check.content[0], TextContent)
+                or sorted(r["id"] for r in json.loads(check.content[0].text)) != ids
+            ):
                 raise RuntimeError("MCP must point to the synthetic graph")
         settings.search.engine = "plan"
         engines = {

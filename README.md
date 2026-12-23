@@ -237,7 +237,12 @@ correlate the rejection. The raw error body stays out of traces.
 }
 ```
 
-## How Matching Works (Conceptual)
+## How matching works
+
+`SEARCH_ENGINE=plan` remains the default while the agent is evaluated. Both engines
+serve `POST /api/v1/candidate-matches`. Candidate Search never sends a Job Alert.
+
+### Plan engine
 
 1. **Extract Intent** — LLM reads the job description and outputs structured requirements with types (skill, experience, location, certification, language, role_title, industry, employment_type, proficiency) plus semantic "meaning" queries for roles/projects.
 
@@ -253,7 +258,34 @@ correlate the rejection. The raw error body stays out of traces.
 
 5. **Return** — Ranked matches with per-signal breakdown, evidence coverage, and a human-readable summary.
 
-**Determinism guarantee**: The LLM never writes Cypher, never computes scores, and never ranks. It only extracts intent. All retrieval, scoring, and ranking are pure deterministic code.
+The plan engine uses fixed queries. For a given extracted intent, configuration and
+graph snapshot, the application controls retrieval, scoring and ranking.
+
+### Agent engine
+
+Set `SEARCH_ENGINE=agent` on the API and start the internal `neo4j-mcp` Compose
+service. The agent quotes requirements from the request. Code checks those quotes,
+embeds descriptions of work together and reads the graph schema once per ten-minute
+cache window. The agent then writes one parameterized read query per kind of
+requirement. Code checks the query against the permitted graph path and validates
+the evidence returned by Neo4j. Up to five batches run concurrently by default.
+
+Each query returns up to 200 Candidates. For a full batch, the application reuses
+the accepted query to check people found only by other batches. It scores names
+by similarity, work by Project embeddings, and years by the fraction of the
+minimum attained. Mandatory city and country are hard filters. Every accepted
+requirement keeps its weight, including missing evidence. For the same accepted
+criteria and rows, scoring and ranking are deterministic. Repeated searches may
+produce different criteria or Cypher.
+
+The response reports `matched`, `no_matches` or `no_criteria`. A failed batch sets
+`searched: false` on its criteria and makes the response provisional. An unsearched
+mandatory requirement has reason `not_searched`. If all batches fail or a mandatory
+place cannot be searched, the API returns `SEARCH_AGENT_FAILED`. There is no automatic
+fallback to the plan engine.
+
+See the [retrieval flowchart](docs/design/flowcharts/candidate_retrieval_scoring_workflow.mermaid)
+and [evaluation results](.scratch/agentic-candidate-search/issues/16-evaluate-full-job-descriptions.md).
 
 ## Testing
 

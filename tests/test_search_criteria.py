@@ -56,14 +56,7 @@ def test_accepts_punctuation_multiline_quotes_and_number_words():
         ["spring boot"],
     ]
     assert accepted[0].threshold == 0.9
-    assert [c.parameter for c in accepted] == [
-        "c1Terms",
-        "c2Terms",
-        "c3Terms",
-        "c4Terms",
-        "c5Years",
-        "c6Years",
-    ]
+    assert [c.id for c in accepted] == ["c1", "c2", "c3", "c4", "c5", "c6"]
 
 
 @pytest.mark.parametrize("name", ["ASP.NET", "VB.NET", "Socket.IO", "ASP.NET Core"])
@@ -72,3 +65,24 @@ def test_skill_names_with_dots_are_not_contact_details(name):
         name, [ProposedCriterion(kind="skill", observed=name)], SearchSettings()
     )
     assert not errors and accepted[0].observed == name
+
+
+def test_project_counts_are_not_years_of_experience():
+    quotes = [
+        "2+ substantial AI/ML projects",
+        "at least five years",
+        "3+ yrs",
+        "5 años de experiencia",
+    ]
+    accepted, errors = accept_criteria(
+        ", ".join(quotes),
+        [
+            ProposedCriterion(
+                kind="experience_years", observed=quote, minimum_years=years
+            )
+            for quote, years in zip(quotes, [2, 5, 3, 5], strict=True)
+        ],
+        SearchSettings(),
+    )
+    assert [c.minimum_years for c in accepted] == [5, 3, 5]
+    assert len(errors) == 1 and "work" in errors[0]

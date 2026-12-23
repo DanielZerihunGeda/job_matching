@@ -21,9 +21,9 @@ The ranking formula does not change.
 
 ## Acceptance criteria
 
-- [ ] Two batches returning different Candidates give one row per Candidate, with every Criterion present.
-- [ ] On a test graph of 250 Candidates, a person outside one batch's first 200 rows but found by another gets the right score, with no extra model call.
-- [ ] A failed `skill` batch returns results with `provisional` true, `planComplete` false and those criteria `searched: false`.
-- [ ] A failed mandatory `city` batch fails the request. A failed preferred one does not.
-- [ ] All batches failing gives `SEARCH_AGENT_FAILED`.
-- [ ] The current matcher's response is unchanged apart from the new field.
+- [x] Two batches returning different Candidates give one row per Candidate, with every Criterion present.
+- [x] On a test graph of 250 Candidates, a person outside one batch's first 200 rows but found by another gets the right score, with no extra model call.
+- [x] A failed `skill` batch returns results with `provisional` true, `planComplete` false and those criteria `searched: false`.
+- [x] A failed mandatory `city` batch fails the request. A failed preferred one does not.
+- [x] All batches failing gives `SEARCH_AGENT_FAILED`.
+- [x] The current matcher's response is unchanged apart from the new field.

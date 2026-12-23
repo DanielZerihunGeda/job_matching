@@ -22,4 +22,13 @@ Needs a person to accept the evaluation results, including time and cost per sea
 - [ ] The pass marks of issues 09 and 16 are met, and a person has approved the switch.
 - [ ] No code refers to the removed modules or settings.
 - [ ] Ingestion tests still pass.
-- [ ] The README no longer says that the LLM never writes Cypher.
+- [x] The README no longer says that the LLM never writes Cypher.
+
+## Comments
+
+### 2026-12-23
+
+Hold the switch. Issue 16 still flags an extra criterion. The default remains
+`plan` and the agent is available through `SEARCH_ENGINE=agent`. Documentation
+describes both engines during this rollout. Using real Job Descriptions and
+retiring the plan engine remain pending the evaluation gates and human approval.

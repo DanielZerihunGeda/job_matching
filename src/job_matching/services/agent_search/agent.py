@@ -2,13 +2,13 @@
 
 import asyncio
 import json
-from contextlib import AsyncExitStack
 
 import openai
 from langchain.agents import create_agent
 from langchain.agents.middleware import wrap_model_call
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
 from pydantic import SecretStr
@@ -27,11 +27,12 @@ from job_matching.services.embeddings import (
 )
 from job_matching.tracing import DocumentText, set_trace, stage
 
-from .instructions import INSTRUCTIONS
-from .tools import SchemaCache, SearchRun
+from .instructions import CRITERIA, instructions
+from .ranking import merge_rows
+from .tools import BatchRun, SchemaCache, SearchRun
 
-SCHEMA_VERSION = "candidate-search-criteria-v1"
-AGENT_VERSION = "candidate-search-agent-v1"
+SCHEMA_VERSION = "candidate-search-criteria-v2"
+AGENT_VERSION = "candidate-search-agent-v2"
 
 
 def _messages(messages):
@@ -58,18 +59,28 @@ def _provider_failure(exc: openai.APIError) -> IngestionError:
     return IngestionError(ErrorCode.LLM_UNAVAILABLE, True)
 
 
-def _middleware(run: SearchRun, model_name: str):
+def _middleware(run: SearchRun | BatchRun, model_name: str, prompt: str):
+    criteria = isinstance(run, SearchRun)
+    expected = "set_criteria" if criteria else "read_cypher"
+    attempts = (
+        2
+        if isinstance(run, SearchRun)
+        else run.search.settings.search.agent_batch_max_queries
+    )
+
     @wrap_model_call
     async def generate(request, handler):
-        if run.calls >= run.settings.search.agent_max_model_calls:
-            raise TimeoutError
+        # LangChain may re-enter the model for a malformed tool call within
+        # a single ainvoke. Bound generations at the provider boundary too.
+        if run.calls >= attempts:
+            raise IngestionError(ErrorCode.SEARCH_AGENT_FAILED, True)
         run.calls += 1
-        choice = "set_criteria" if run.calls == 1 else "required"
+        choice = "set_criteria" if criteria and run.calls == 1 else "required"
         with stage("llm.search_agent", kind="generation", model=model_name) as call:
             if call.capturing:
                 call.input(
                     {
-                        "system": INSTRUCTIONS,
+                        "system": prompt,
                         "messages": list(_messages(request.messages)),
                     }
                 )
@@ -88,6 +99,8 @@ def _middleware(run: SearchRun, model_name: str):
             call.output({"tool_calls": message.tool_calls})
             usage = message.usage_metadata or {}
             call.usage(usage.get("input_tokens"), usage.get("output_tokens"))
+            if message.tool_calls[0]["name"] != expected:
+                raise IngestionError(ErrorCode.LLM_INVALID_OUTPUT, False)
             return response
 
     return generate
@@ -122,27 +135,79 @@ class AgentMatcher:
         )
         self.cache = SchemaCache()
 
-    async def _run(self, run: SearchRun) -> None:
+    async def _criteria(self, run: SearchRun) -> None:
         agent = create_agent(
             self.model,
-            run.tools(),
-            system_prompt=INSTRUCTIONS,
-            middleware=[_middleware(run, self.name)],
+            [tool(run.set_criteria, return_direct=True)],
+            system_prompt=CRITERIA,
+            middleware=[_middleware(run, self.name, CRITERIA)],
         )
         state = {"messages": [HumanMessage(content=run.request.job_description)]}
-        limits = self.settings.search
-        async with AsyncExitStack() as stack:
-            while (
-                run.calls < limits.agent_max_model_calls
-                and run.queries < limits.agent_max_queries
-            ):
-                if run.params and run.session is None:
-                    run.session = await stack.enter_async_context(self.graph.session())
+        for _ in range(2):
+            state = await agent.ainvoke(state)
+            if run.ready:
+                return
+        raise IngestionError(ErrorCode.SEARCH_AGENT_FAILED, True)
+
+    async def _generate(self, run: BatchRun, schema: dict) -> None:
+        batch = run.batch
+        prompt = instructions(batch.kind, schema)
+        agent = create_agent(
+            self.model,
+            [tool(run.read_cypher, return_direct=True)],
+            system_prompt=prompt,
+            middleware=[_middleware(run, self.name, prompt)],
+        )
+        values = [{"id": c.id, "terms": c.terms} for c in batch.criteria]
+        state = {"messages": [HumanMessage(content=json.dumps(values))]}
+        while run.calls < self.settings.search.agent_batch_max_queries:
+            try:
                 state = await agent.ainvoke(state)
-                if run.params and not run.criteria:
-                    return
-                if run.result and run.result.has_score:
-                    return
+            except IngestionError as exc:
+                if exc.code == ErrorCode.LLM_REQUEST_REJECTED:
+                    raise
+                continue
+            if run.query is not None:
+                return
+
+    async def _batch(
+        self, run: BatchRun, schema: dict, limit: asyncio.Semaphore
+    ) -> None:
+        with stage("matching.batch", kind="chain") as span:
+            span.metadata(
+                kind=run.batch.kind, criterionIds=[c.id for c in run.batch.criteria]
+            )
+            try:
+                async with (
+                    limit,
+                    asyncio.timeout(self.settings.search.agent_batch_timeout_seconds),
+                ):
+                    await self._generate(run, schema)
+                span.outcome("success" if run.query is not None else "failed")
+            except TimeoutError:
+                span.outcome("timeout")
+            finally:
+                span.counts(attempts=run.calls, guardRefusals=run.refusals)
+
+    async def _run(self, run: SearchRun) -> None:
+        await self._criteria(run)
+        if not run.criteria:
+            return
+        limit = asyncio.Semaphore(self.settings.search.agent_batch_concurrency)
+        async with self.graph.session() as session:
+            run.session = session
+            schema = await run.get_schema()
+            try:
+                async with asyncio.TaskGroup() as tasks:
+                    for batch in run.runs:
+                        tasks.create_task(self._batch(batch, schema, limit))
+            except* IngestionError as errors:
+                raise errors.exceptions[0] from None
+            pool = run.pool()
+            async with asyncio.TaskGroup() as tasks:
+                for batch in run.runs:
+                    if batch.missing(pool):
+                        tasks.create_task(batch.fill_gaps(pool, limit))
 
     async def match(self, request: CandidateMatchRequest) -> CandidateMatchResponse:
         run = SearchRun(request, self.settings, self.provider, self.cache)
@@ -162,14 +227,31 @@ class AgentMatcher:
             except TimeoutError:
                 pass
             finally:
+                pool = run.pool()
+                for batch in run.runs:
+                    if batch.missing(pool):
+                        batch.query = None
+                        batch.rows.clear()
+                    for criterion in batch.batch.criteria:
+                        criterion.searched = batch.query is not None
                 search.counts(
-                    modelCalls=run.calls, queries=run.queries, attempts=run.attempts
+                    modelCalls=run.calls + sum(b.calls for b in run.runs),
+                    queries=sum(b.queries for b in run.runs),
+                    attempts=run.attempts,
                 )
                 search.metadata(accepted=run.criteria, rejected=run.rejections)
-            if run.result is None and (run.criteria or not run.params):
+            failed = [c for c in run.criteria if not c.searched]
+            if (
+                not run.ready
+                or (run.criteria and len(failed) == len(run.criteria))
+                or any(
+                    c.kind in {"city", "country"} and c.strength == "mandatory"
+                    for c in failed
+                )
+            ):
                 raise IngestionError(ErrorCode.SEARCH_AGENT_FAILED, True)
-            result = run.result or run.score([])
-            provisional = bool(result.unmet) or not run.criteria
+            result = run.score(merge_rows([b.rows for b in run.runs], run.criteria))
+            provisional = bool(result.unmet or failed) or not run.criteria
             outcome = (
                 "matched"
                 if result.matches
@@ -200,7 +282,7 @@ class AgentMatcher:
                         source_text=c.observed,
                         raw_value=c.observed,
                         strength=c.strength,
-                        reason="not_in_graph",
+                        reason="not_in_graph" if c.searched else "not_searched",
                     )
                     for c in result.unmet
                 ],

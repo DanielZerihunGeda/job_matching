@@ -30,10 +30,10 @@ Replace the single tool loop with one criteria step, then one short agent run pe
 
 ## Acceptance criteria
 
-- [ ] An example for each of the 11 kinds passes the guard and runs on a test graph.
-- [ ] With a scripted model: a refused `industry` query is corrected without any new call for `skill`.
-- [ ] With a scripted model: batches overlap in time, and never more than the limit.
-- [ ] With a scripted model: one batch that never finishes leaves the others' results intact.
-- [ ] A valid query in which nobody passes is not repeated.
-- [ ] After a timeout, no task or MCP session is left open.
-- [ ] A trace shows which batch was slow or refused without reading the full queries.
+- [x] An example for each of the 11 kinds passes the guard and runs on a test graph.
+- [x] With a scripted model: a refused `industry` query is corrected without any new call for `skill`.
+- [x] With a scripted model: batches overlap in time, and never more than the limit.
+- [x] With a scripted model: one batch that never finishes leaves the others' results intact.
+- [x] A valid query in which nobody passes is not repeated.
+- [x] After a timeout, no task or MCP session is left open.
+- [x] A trace shows which batch was slow or refused without reading the full queries.

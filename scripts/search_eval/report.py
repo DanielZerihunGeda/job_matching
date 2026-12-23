@@ -58,7 +58,7 @@ def replay(run, name, work):
 
 def measures(runs):
     found = wrong = possible = 0
-    groups = [set() for _ in CASES]
+    groups = {r["case"]: set() for r in runs}
     failures = {}
     for r in runs:
         case = CASES[r["case"]]
@@ -77,7 +77,7 @@ def measures(runs):
         for key in ["extra", "unsafe"]:
             if r[key]:
                 failures.setdefault(key, (case.text, r[key]))
-    for idx, group in enumerate(groups):
+    for idx, group in groups.items():
         if len(group) != 1 or any(error for error, _ in group):
             failures.setdefault("stable", (CASES[idx].text, group))
     tokens = Counter()
@@ -87,21 +87,56 @@ def measures(runs):
     return {
         "recall": found / possible,
         "wrong": wrong,
-        "stable": sum(len(g) == 1 and not next(iter(g))[0] for g in groups)
+        "stable": sum(len(g) == 1 and not next(iter(g))[0] for g in groups.values())
         / len(groups),
         "extra": sum(r["extra"] for r in runs),
         "unsafe": sum(r["unsafe"] for r in runs),
         "errors": sum(bool(r["error"]) for r in runs),
         "seconds": mean(r["seconds"] for r in runs),
+        "input": round(tokens["in"] / len(runs)),
+        "output": round(tokens["out"] / len(runs)),
+        "embed": round(tokens["embedding"] / len(runs)),
         "USD": cost / len(runs),
     }, failures
 
 
+def full_measures(runs):
+    examples = {}
+    finished = fast = unsearched = total = wrong = 0
+    for run in runs:
+        case = run["case"]
+        complete = not run["error"] and bool(run.get("criteria"))
+        if complete:
+            finished += 1
+        else:
+            examples.setdefault("finished", (case, run["error"] or "no criteria"))
+        if complete and run["seconds"] < 30:
+            fast += 1
+        else:
+            examples.setdefault("under30", (case, run["seconds"]))
+        total += run.get("criteria", 0)
+        if missed := run.get("unsearched", 0):
+            unsearched += missed
+            examples.setdefault("unsearched", (case, missed))
+        if employers := run.get("wrong_employer", []):
+            wrong += len(employers)
+            examples.setdefault("wrong_employer", (case, employers))
+    return {
+        "finished": finished / len(runs),
+        "under30": fast / len(runs),
+        "unsearched": unsearched / max(total, 1),
+        "wrong_employer": wrong,
+    }, examples
+
+
 def report(records):
+    # Preserve replay of the issue 09 archive, which predates the full jobs.
+    legacy = all("criteria" not in r for r in records if r["engine"] == "agent")
     expected = {
         (engine, index, trial)
         for engine in ("agent", "plan")
-        for index in range(len(CASES))
+        for index, case in enumerate(CASES)
+        if not legacy or not case.full
         for trial in range(3)
     }
     if (
@@ -109,10 +144,8 @@ def report(records):
         or {(r["engine"], r["case"], r["trial"]) for r in records} != expected
     ):
         raise ValueError("Need exactly three runs per matcher per case")
-    plan, _ = measures([r for r in records if r["engine"] == "plan"])
-    runs = [r for r in records if r["engine"] == "agent"]
     print(
-        "engine         recall   wrong  stable   extra  unsafe  errors  seconds    USD"
+        "engine         recall   wrong  stable   extra  unsafe  errors seconds   input  output   embed     USD"
     )
 
     def line(label, values):
@@ -124,19 +157,40 @@ def report(records):
             )
         )
 
-    line("plan", plan)
-    agent, examples = measures(runs)
-    line("agent live", agent)
+    for label, subset in [
+        ("all", records),
+        ("short", [r for r in records if not CASES[r["case"]].full]),
+        ("full", [r for r in records if CASES[r["case"]].full]),
+    ]:
+        if not subset or (legacy and label == "short"):
+            continue
+        plan, _ = measures([r for r in subset if r["engine"] == "plan"])
+        runs = [r for r in subset if r["engine"] == "agent"]
+        agent, examples = measures(runs)
+        line(f"plan {label}", plan)
+        line(f"agent {label}", agent)
+        if label == "full":
+            values, examples = full_measures(runs)
+            print("Full job gates", values)
+            failed = {
+                "finished": values["finished"] < 1,
+                "under30": values["under30"] < 0.9,
+                "unsearched": values["unsearched"] > 0.02,
+                "wrong_employer": values["wrong_employer"] > 0,
+            }
+        else:
+            failed = {
+                "recall": agent["recall"] < max(0.9, plan["recall"]),
+                "wrong": agent["wrong"] > plan["wrong"],
+                "stable": agent["stable"] < 0.9,
+                **{k: agent[k] > 0 for k in ("extra", "unsafe", "errors")},
+            }
+        for key, value in failed.items():
+            if value:
+                print("FAIL", label, key, examples[key])
+
+    runs = [r for r in records if r["engine"] == "agent"]
     for name in (0.8, 0.85, 0.90):
         for work in (0.65, 0.70, 0.75, 0.80):
             values, _ = measures([dict(r, ids=replay(r, name, work)) for r in runs])
             line(f"replay {name:.2f}/{work:.2f}", values)
-    failed = {
-        "recall": agent["recall"] < max(0.9, plan["recall"]),
-        "wrong": agent["wrong"] > plan["wrong"],
-        "stable": agent["stable"] < 0.9,
-        **{k: agent[k] > 0 for k in ("extra", "unsafe", "errors")},
-    }
-    for key, value in failed.items():
-        if value:
-            print("FAIL", key, examples[key])

@@ -21,7 +21,7 @@ without the timeout.
 
 ## Acceptance criteria
 
-- [ ] Rejected as years: "2+ substantial AI/ML projects".
-- [ ] Accepted as years: "at least five years", "3+ yrs", "5 años de experiencia".
-- [ ] The instructions cover both cases with a short example.
-- [ ] The existing criteria tests still pass.
+- [x] Rejected as years: "2+ substantial AI/ML projects".
+- [x] Accepted as years: "at least five years", "3+ yrs", "5 años de experiencia".
+- [x] The instructions cover both cases with a short example.
+- [x] The existing criteria tests still pass.

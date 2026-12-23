@@ -23,8 +23,8 @@ measures that.
 
 ## Acceptance criteria
 
-- [ ] Both example queries in the spec are accepted for their own kind and refused for another.
-- [ ] Refused for `industry`: the `AT` path, and comparing the Organization's name.
-- [ ] Refused: returning `criterion.vector`, or collecting it into evidence.
-- [ ] Refused: a query without `$candidateIds`.
-- [ ] All existing guard tests still pass, changed only where they use the old parameter names.
+- [x] Both example queries in the spec are accepted for their own kind and refused for another.
+- [x] Refused for `industry`: the `AT` path, and comparing the Organization's name.
+- [x] Refused: returning `criterion.vector`, or collecting it into evidence.
+- [x] Refused: a query without `$candidateIds`.
+- [x] All existing guard tests still pass, changed only where they use the old parameter names.
