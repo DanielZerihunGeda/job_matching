@@ -1,0 +1,20 @@
+{
+  "servers": {
+    "neo4j": {
+      "type": "stdio",
+      "command": "bash",
+      "args": [
+        "-c",
+        "exec uvx --env-file <(sed -nE 's/^NEO4J_(USERNAME|PASSWORD|DATABASE)=/NEO4J_MCP_\\1=/p' .env) neo4j-mcp-server"
+      ],
+      "env": {
+        "NEO4J_MCP_URI": "bolt://127.0.0.1:7687",
+        "NEO4J_MCP_READ_ONLY": "true",
+        "NEO4J_MCP_TELEMETRY": "false",
+        "NEO4J_MCP_LOG_LEVEL": "info",
+        "NEO4J_MCP_LOG_FORMAT": "text",
+        "NEO4J_MCP_SCHEMA_SAMPLE_SIZE": "100"
+      }
+    }
+  }
+}

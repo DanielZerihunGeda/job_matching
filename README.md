@@ -150,8 +150,8 @@ unsearched (target at most 2%). Details are in the
 uv run python -m scripts.parser_eval check           # free
 uv run python -m scripts.ingestion_eval ideal        # free
 uv run python -m scripts.search_eval .scratch/agentic-candidate-search/scores-v3.jsonl --replay  # free
-uv run python -m scripts.parser_eval run             # PAID
-uv run python -m scripts.ingestion_eval run FILE     # PAID
+uv run python -m scripts.parser_eval run             # API
+uv run python -m scripts.ingestion_eval run FILE     # API
 ```
 
 A default parser run covers 23 cases. The 15 that failed the run above are kept apart in

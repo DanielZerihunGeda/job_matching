@@ -28,3 +28,15 @@ bruno/reports/
 bruno/fixtures/oversized.pdf
 bruno/fixtures/unsupported.exe
 *.ipynb
+
+# Local working notes
+.scratch/profile-parsing-and-graph-dedup/
+
+# Generated eval output and local files
+.scratch/ingestion-eval/
+/results.jsonl
+scripts/parser_eval/runs/
+scripts/parser_eval/review.html
+/diagram.png
+.vscode/
+.claude/settings.json
