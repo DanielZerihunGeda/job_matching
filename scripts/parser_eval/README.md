@@ -5,7 +5,7 @@ never opens PostgreSQL or Neo4j and never matches entities between CVs.
 
 ```bash
 uv run python -m scripts.parser_eval check            # free: labels and our own code
-uv run python -m scripts.parser_eval run              # PAID: 38 cases x 3 trials
+uv run python -m scripts.parser_eval run              # PAID: 23 cases x 3 trials
 uv run python -m scripts.parser_eval score RUN_FOLDER # free: same answers, today's code
 uv run python -m scripts.parser_eval approve RUN_FOLDER
 uv run python -m scripts.parser_eval review cases.html
@@ -18,6 +18,9 @@ fails, and 2 when there is no verdict (no baseline, missing answers, or a partia
 ## Cases
 
 `cases/NAME.txt` is the CV. `cases/NAME.expected.json` is the answer. All people are invented.
+
+`cases/failed_cases/` holds 15 more cases that `gpt-4o` failed. `check` and `run` skip them, but
+the tests still verify their labels.
 
 - `"A|B"` accepts either spelling.
 - `about` lists words, any of which must appear in the project's name or description.
