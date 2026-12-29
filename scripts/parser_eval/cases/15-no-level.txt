@@ -1,0 +1,6 @@
+QASIM ELLERY
+Lahore, Pakistan | qasim.ellery@example.test
+
+EXPERIENCE
+Android Developer, Lantern Travel, March 2012 - Present
+Maintained a booking app in Kotlin.

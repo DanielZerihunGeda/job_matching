@@ -1,0 +1,68 @@
+{
+  "aim": "Mixed scales, and programming languages under the same heading",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Quentin Abebe",
+    "email": "quentin.abebe@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Dire Dawa",
+    "country": "Ethiopia"
+  },
+  "roles": [
+    {
+      "title": "Translator",
+      "organization": "Pelican Press",
+      "periods": [
+        {
+          "from": "2016-02",
+          "to": "2020-12",
+          "is_current": false,
+          "engagement_type": "freelance",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Translate technical manuals",
+          "about": [
+            "translat"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "Python",
+    "SQL"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [
+    {
+      "name": "Amharic",
+      "proficiency": "native"
+    },
+    {
+      "name": "English",
+      "proficiency": "fluent"
+    },
+    {
+      "name": "French",
+      "proficiency": "conversational"
+    },
+    {
+      "name": "Arabic",
+      "proficiency": "basic"
+    },
+    {
+      "name": "Somali",
+      "proficiency": null
+    }
+  ],
+  "certifications": []
+}

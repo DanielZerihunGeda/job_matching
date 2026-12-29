@@ -1,0 +1,9 @@
+RENATA OSEI
+Accra, Ghana | renata.osei@example.test
+
+SUMMARY
+Aiming for a senior position after several years of web development.
+
+EXPERIENCE
+Web Developer, Marigold Press, July 2019 - Present
+Built article pages in Vue.js.

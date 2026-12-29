@@ -1,0 +1,49 @@
+{
+  "aim": "Three bullets describe one piece of work",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Farid Montrose",
+    "email": "farid.montrose@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Kigali",
+    "country": "Rwanda"
+  },
+  "roles": [
+    {
+      "title": "Mobile Developer",
+      "organization": "Thistle Transit",
+      "periods": [
+        {
+          "from": "2020-11",
+          "to": "2024-05",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build offline-first mobile apps",
+          "about": [
+            "offline",
+            "scan",
+            "sync"
+          ],
+          "skills": [
+            "Kotlin",
+            "SQLite"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

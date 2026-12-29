@@ -1,0 +1,57 @@
+{
+  "aim": "Different skills whose names look alike stay separate",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Noor Petersen",
+    "email": "noor.petersen@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Kampala",
+    "country": "Uganda"
+  },
+  "roles": [
+    {
+      "title": "Embedded Engineer",
+      "organization": "Falcon Instruments",
+      "periods": [
+        {
+          "from": "2017-08",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Write sensor firmware",
+          "about": [
+            "firmware",
+            "embedded"
+          ],
+          "skills": [
+            "C",
+            "C++"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "C#",
+    "Java",
+    "JavaScript",
+    "R",
+    "React",
+    "React Native",
+    "SQL",
+    "NoSQL"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

@@ -1,0 +1,74 @@
+{
+  "aim": "A platform is an organization, and so is a named client",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Dawit Alemayehu",
+    "email": "dawit.alemayehu@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Adama",
+    "country": "Ethiopia"
+  },
+  "roles": [
+    {
+      "title": "AI Engineer|Artificial Intelligence Engineer",
+      "organization": "Upwork|UpWork Inc.",
+      "periods": [
+        {
+          "from": "2022-09",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "freelance",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Fine-tune LLM models",
+          "about": [
+            "fine-tun",
+            "fine tun",
+            "finetun"
+          ],
+          "skills": [
+            "PyTorch"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "AI Engineer|Artificial Intelligence Engineer",
+      "organization": "Larkspur Clinics",
+      "periods": [
+        {
+          "from": "2022-01",
+          "to": "2022-08",
+          "is_current": false,
+          "engagement_type": "contract",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build retrieval-augmented assistants",
+          "about": [
+            "retrieval",
+            "question",
+            "rag "
+          ],
+          "skills": [
+            "LangChain"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

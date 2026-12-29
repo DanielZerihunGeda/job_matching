@@ -1,0 +1,9 @@
+OTTO BRANDVOLD
+Oslo, Norway | otto.brandvold@example.test
+
+EXPERIENCE
+Software Engineer III, Fjordline Systems, May 2022 - Present
+Built billing services in Kotlin.
+
+Software Engineer II, Pinecrest Labs, June 2019 - April 2022
+Developed search features with Elasticsearch.

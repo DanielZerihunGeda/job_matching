@@ -1,0 +1,9 @@
+NOOR PETERSEN
+Kampala, Uganda | noor.petersen@example.test
+
+EXPERIENCE
+Embedded Engineer, Falcon Instruments, August 2017 - Present
+Wrote sensor firmware in C and C++.
+
+SKILLS
+C, C++, C#, Java, JavaScript, R, React, React Native, SQL, NoSQL

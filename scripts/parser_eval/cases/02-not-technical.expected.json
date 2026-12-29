@@ -1,0 +1,78 @@
+{
+  "aim": "Clinical roles and vocabulary",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Beatriz Holm",
+    "email": "beatriz.holm@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Mekelle|Mekele",
+    "country": "Ethiopia"
+  },
+  "roles": [
+    {
+      "title": "Medical Doctor|Physician",
+      "organization": "Acacia Hospital",
+      "periods": [
+        {
+          "from": "2020-01",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Train clinical staff in triage",
+          "about": [
+            "train",
+            "teach"
+          ],
+          "skills": [
+            "Triage"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Medical Doctor|Physician",
+      "organization": "Cedar Health Centre|Cedar Health Center",
+      "periods": [
+        {
+          "from": "2017-03",
+          "to": "2019-12",
+          "is_current": false,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Run vaccination programmes",
+          "about": [
+            "vaccin",
+            "immuni"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "Emergency Medicine",
+    "Patient Care"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": [
+    {
+      "name": "Advanced Cardiac Life Support|ACLS",
+      "issuer": "American Heart Association|AHA"
+    }
+  ]
+}

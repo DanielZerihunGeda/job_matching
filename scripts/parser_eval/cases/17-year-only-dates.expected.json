@@ -1,0 +1,70 @@
+{
+  "aim": "Years without months",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Silas Ndege",
+    "email": "silas.ndege@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Kisumu",
+    "country": "Kenya"
+  },
+  "roles": [
+    {
+      "title": "Accountant",
+      "organization": "Reedbank Cooperative",
+      "periods": [
+        {
+          "from": "2019-01",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Prepare financial statements",
+          "about": [
+            "financial",
+            "statement"
+          ],
+          "skills": [
+            "Excel|Microsoft Excel"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Bookkeeper",
+      "organization": "Quill Stationers",
+      "periods": [
+        {
+          "from": "2015-01",
+          "to": "2018",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Reconcile supplier invoices",
+          "about": [
+            "invoice",
+            "reconcil"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

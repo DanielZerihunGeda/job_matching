@@ -1,0 +1,6 @@
+Backend Developer
+Nairobi, Kenya | contact@example.test
+
+EXPERIENCE
+Backend Developer, Orchid Payments, January 2018 - Present
+Integrated card payment gateways in Java.

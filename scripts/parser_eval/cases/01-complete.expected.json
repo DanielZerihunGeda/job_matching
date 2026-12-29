@@ -1,0 +1,74 @@
+{
+  "aim": "Every field, stated plainly",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Ada Tessema",
+    "email": "ada.tessema@example.test",
+    "phone": "+251 900 555 101"
+  },
+  "location": {
+    "city": "Addis Ababa",
+    "country": "Ethiopia"
+  },
+  "roles": [
+    {
+      "title": "Backend Developer",
+      "organization": "Blue Heron Logistics",
+      "periods": [
+        {
+          "from": "2021-03",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build REST APIs",
+          "about": [
+            "api"
+          ],
+          "skills": [
+            "Python",
+            "FastAPI"
+          ]
+        },
+        {
+          "name": "Tune database query performance",
+          "about": [
+            "quer",
+            "database"
+          ],
+          "skills": [
+            "PostgreSQL"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "Docker",
+    "Git"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [
+    {
+      "name": "Amharic",
+      "proficiency": "native"
+    },
+    {
+      "name": "English",
+      "proficiency": "fluent"
+    }
+  ],
+  "certifications": [
+    {
+      "name": "Certified Kubernetes Administrator|CKA",
+      "issuer": "Cloud Native Computing Foundation|CNCF"
+    }
+  ]
+}

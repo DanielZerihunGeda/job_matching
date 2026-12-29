@@ -1,0 +1,42 @@
+{
+  "aim": "A headline and projects, but no job was ever held",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Samuel Okafor",
+    "email": "samuel.okafor@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Abuja",
+    "country": "Nigeria"
+  },
+  "roles": [],
+  "projects": [
+    {
+      "name": "Train audio classification models",
+      "about": [
+        "audio",
+        "classif"
+      ],
+      "skills": [
+        "TensorFlow"
+      ]
+    },
+    {
+      "name": "Write static site generator plugins",
+      "about": [
+        "plugin",
+        "static site"
+      ],
+      "skills": [
+        "Rust"
+      ]
+    }
+  ],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

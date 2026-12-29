@@ -1,0 +1,7 @@
+GRETA HOLLOWAY
+Remote, UTC+3 | greta.holloway@example.test
+
+EXPERIENCE
+DevOps Engineer, Saffron Cloudworks (Toronto office, working remotely)
+February 2021 - Present, contract
+Automated infrastructure provisioning with Terraform.

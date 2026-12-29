@@ -1,0 +1,6 @@
+VERA LINDHOLM
+Tampere, Finland | vera.lindholm@example.test
+
+EXPERIENCE
+Platform Engineer, Saffron Cloudworks, February 2021 - Present
+Ran containerised services on Amazon EKS and wrote their Helm charts.

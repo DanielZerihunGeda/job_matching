@@ -1,0 +1,94 @@
+{
+  "aim": "Numeric dates, 'since' and 'to date'",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Judith Ansah",
+    "email": "judith.ansah@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Tema",
+    "country": "Ghana"
+  },
+  "roles": [
+    {
+      "title": "Systems Administrator|System Administrator",
+      "organization": "Copperfield Bank",
+      "periods": [
+        {
+          "from": "2022-09",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Maintain Linux servers",
+          "about": [
+            "server",
+            "linux"
+          ],
+          "skills": [
+            "Linux"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Database Administrator",
+      "organization": "Harbour Freight Lines",
+      "periods": [
+        {
+          "from": "2021-03",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Plan database backups",
+          "about": [
+            "backup"
+          ],
+          "skills": [
+            "Oracle Database|Oracle"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Network Engineer",
+      "organization": "Baobab Telecom",
+      "periods": [
+        {
+          "from": "2018-11",
+          "to": "2021-02",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Configure network routers",
+          "about": [
+            "router",
+            "network"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

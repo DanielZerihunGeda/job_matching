@@ -1,0 +1,11 @@
+DAWIT ALEMAYEHU
+dawit.alemayehu@example.test | Adama, Ethiopia
+
+EXPERIENCE
+AI Engineer, UpWork Inc.
+September 2022 - Present, freelance
+Fine-tuned large language models with PyTorch for several customers.
+
+AI Engineer, contract for Larkspur Clinics
+January 2022 - August 2022
+Built a retrieval-augmented question answering assistant with LangChain.

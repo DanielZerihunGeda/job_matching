@@ -1,0 +1,79 @@
+{
+  "aim": "One role at one employer, with three levels over time",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Bruno Kastell",
+    "email": "bruno.kastell@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Berlin",
+    "country": "Germany"
+  },
+  "roles": [
+    {
+      "title": "Data Engineer",
+      "organization": "Kestrel Analytics",
+      "periods": [
+        {
+          "from": "2023-01",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": "lead"
+        },
+        {
+          "from": "2020-07",
+          "to": "2022-12",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": "senior"
+        },
+        {
+          "from": "2018-02",
+          "to": "2020-06",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": "junior"
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build batch data pipelines",
+          "about": [
+            "pipeline"
+          ],
+          "skills": [
+            "Apache Spark|Spark"
+          ]
+        },
+        {
+          "name": "Model data warehouses",
+          "about": [
+            "warehouse",
+            "model"
+          ],
+          "skills": [
+            "dbt"
+          ]
+        },
+        {
+          "name": "Migrate scheduled reports",
+          "about": [
+            "report"
+          ],
+          "skills": [
+            "Apache Airflow|Airflow"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

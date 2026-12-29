@@ -1,0 +1,12 @@
+PRIYA SOLOMON
+Bengaluru, India | priya.solomon@example.test
+
+CERTIFICATIONS
+AI Agents - Hugging Face
+AI Agents - DeepLearning.AI
+DevOps with Docker
+Preparing for the Certified Information Systems Security Professional exam, planned for next spring.
+
+EXPERIENCE
+Cloud Engineer, Tamarind Hosting, July 2022 - Present
+Migrated virtual machines to Azure.

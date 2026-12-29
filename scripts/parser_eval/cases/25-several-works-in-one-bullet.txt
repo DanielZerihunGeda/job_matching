@@ -1,0 +1,7 @@
+ELIF SANDOVAL
+elif.sandoval@example.test | Valencia, Spain
+
+EXPERIENCE
+BI Engineer, Cobalt Freight
+April 2019 - October 2023
+- For Northwind Airlines, built ETL pipelines in Airflow, designed KPI dashboards in Power BI that cut reporting time by 43%, and developed the SkyLedger administration portal in Django.

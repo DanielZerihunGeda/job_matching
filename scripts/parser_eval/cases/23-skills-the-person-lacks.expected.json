@@ -1,0 +1,54 @@
+{
+  "aim": "Goals, gaps and other people's tools are not skills",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Omar Fitzgerald",
+    "email": "omar.fitzgerald@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Alexandria",
+    "country": "Egypt"
+  },
+  "roles": [
+    {
+      "title": "Web Developer",
+      "organization": "Juniper Transit",
+      "periods": [
+        {
+          "from": "2019-04",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Maintain reservation websites",
+          "about": [
+            "reservation",
+            "booking",
+            "web"
+          ],
+          "skills": [
+            "Laravel"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "PHP"
+  ],
+  "inferred_skills": [],
+  "not_skills": [
+    "Azure|Microsoft Azure",
+    "Rust",
+    "Flutter"
+  ],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

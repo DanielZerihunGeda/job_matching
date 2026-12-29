@@ -1,0 +1,57 @@
+{
+  "aim": "A Spanish CV gives standard English names",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Ximena Roldan",
+    "email": "ximena.roldan@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Sevilla|Seville",
+    "country": "Spain"
+  },
+  "roles": [
+    {
+      "title": "Backend Developer",
+      "organization": "Olivar Digital",
+      "periods": [
+        {
+          "from": "2020-01",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build REST APIs",
+          "about": [
+            "api"
+          ],
+          "skills": [
+            "Node.js|NodeJS"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "MongoDB"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [
+    {
+      "name": "Spanish|Español",
+      "proficiency": "native"
+    },
+    {
+      "name": "English|Inglés",
+      "proficiency": "professional"
+    }
+  ],
+  "certifications": []
+}

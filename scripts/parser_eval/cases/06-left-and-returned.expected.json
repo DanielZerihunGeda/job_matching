@@ -1,0 +1,86 @@
+{
+  "aim": "Two separate stretches in the same job",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Kofi Lindgren",
+    "email": "kofi.lindgren@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Kumasi",
+    "country": "Ghana"
+  },
+  "roles": [
+    {
+      "title": "Backend Developer",
+      "organization": "Orchid Payments",
+      "periods": [
+        {
+          "from": "2023-03",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        },
+        {
+          "from": "2018-01",
+          "to": "2021-04",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build payment settlement services",
+          "about": [
+            "settlement"
+          ],
+          "skills": [
+            "Go|Golang"
+          ]
+        },
+        {
+          "name": "Integrate payment gateways",
+          "about": [
+            "gateway"
+          ],
+          "skills": [
+            "Java"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Backend Developer",
+      "organization": "Wren Insurance",
+      "periods": [
+        {
+          "from": "2021-05",
+          "to": "2023-02",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Develop claims processing services",
+          "about": [
+            "claim"
+          ],
+          "skills": [
+            "Java"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

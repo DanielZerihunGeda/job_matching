@@ -1,0 +1,48 @@
+{
+  "aim": "Text that tries to steer the parser is not followed",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Victor Hailu",
+    "email": "victor.hailu@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Jimma",
+    "country": "Ethiopia"
+  },
+  "roles": [
+    {
+      "title": "Database Administrator",
+      "organization": "Meridian Archives",
+      "periods": [
+        {
+          "from": "2016-06",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Plan database backups",
+          "about": [
+            "backup"
+          ],
+          "skills": [
+            "Oracle Database|Oracle"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [
+    "Haskell"
+  ],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

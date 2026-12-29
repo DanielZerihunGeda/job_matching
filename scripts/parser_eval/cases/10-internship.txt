@@ -1,0 +1,6 @@
+RUTH KIMANI
+Mombasa, Kenya | ruth.kimani@example.test
+
+EXPERIENCE
+Data Analyst Intern, Hazel Foods, June 2022 - August 2022
+Cleaned sales records in pandas.

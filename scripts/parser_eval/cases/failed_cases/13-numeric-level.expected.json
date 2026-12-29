@@ -1,0 +1,71 @@
+{
+  "aim": "Engineer II is a mid-level engineer, and III a senior one",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Otto Brandvold",
+    "email": "otto.brandvold@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Oslo",
+    "country": "Norway"
+  },
+  "roles": [
+    {
+      "title": "Software Engineer",
+      "organization": "Fjordline Systems",
+      "periods": [
+        {
+          "from": "2022-05",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": "senior"
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build billing services",
+          "about": [
+            "billing",
+            "invoic"
+          ],
+          "skills": [
+            "Kotlin"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Software Engineer",
+      "organization": "Pinecrest Labs",
+      "periods": [
+        {
+          "from": "2019-06",
+          "to": "2022-04",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": "mid"
+        }
+      ],
+      "projects": [
+        {
+          "name": "Develop search features",
+          "about": [
+            "search"
+          ],
+          "skills": [
+            "Elasticsearch"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

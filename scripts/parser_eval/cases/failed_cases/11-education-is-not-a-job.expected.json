@@ -1,0 +1,58 @@
+{
+  "aim": "A degree is not a role, but thesis work is a project",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Solveig Abara",
+    "email": "solveig.abara@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Porto",
+    "country": "Portugal"
+  },
+  "roles": [
+    {
+      "title": "Data Analyst",
+      "organization": "Copper Lane Market",
+      "periods": [
+        {
+          "from": "2023-10",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build sales dashboards",
+          "about": [
+            "dashboard"
+          ],
+          "skills": [
+            "Tableau"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Forecast from satellite images",
+      "about": [
+        "forecast",
+        "satellite",
+        "predict"
+      ],
+      "skills": [
+        "PyTorch"
+      ]
+    }
+  ],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

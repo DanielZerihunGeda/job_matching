@@ -1,0 +1,67 @@
+{
+  "aim": "Head of and Manager are roles, not seniority levels",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Pavla Rendon",
+    "email": "pavla.rendon@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Prague",
+    "country": "Czechia|Czech Republic"
+  },
+  "roles": [
+    {
+      "title": "Head of Data",
+      "organization": "Willow Finance",
+      "periods": [
+        {
+          "from": "2020-02",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Set up data catalogues",
+          "about": [
+            "catalog",
+            "governance"
+          ],
+          "skills": []
+        }
+      ]
+    },
+    {
+      "title": "Engineering Manager",
+      "organization": "Slate Mobility",
+      "periods": [
+        {
+          "from": "2016-08",
+          "to": "2020-01",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Introduce automated code reviews",
+          "about": [
+            "review"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

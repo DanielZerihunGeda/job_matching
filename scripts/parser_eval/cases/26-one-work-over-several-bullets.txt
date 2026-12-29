@@ -1,0 +1,9 @@
+FARID MONTROSE
+farid.montrose@example.test | Kigali, Rwanda
+
+EXPERIENCE
+Mobile Developer, Thistle Transit, November 2020 - May 2024
+Offline ticket scanning app:
+- Wrote the scanner screens in Kotlin.
+- Stored scans locally in SQLite while the device had no signal.
+- Synchronised stored scans once the connection returned.

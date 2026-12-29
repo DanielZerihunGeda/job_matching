@@ -1,0 +1,47 @@
+{
+  "aim": "An internship sets both the engagement type and the level",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Ruth Kimani",
+    "email": "ruth.kimani@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Mombasa",
+    "country": "Kenya"
+  },
+  "roles": [
+    {
+      "title": "Data Analyst",
+      "organization": "Hazel Foods",
+      "periods": [
+        {
+          "from": "2022-06",
+          "to": "2022-08",
+          "is_current": false,
+          "engagement_type": "internship",
+          "seniority": "intern"
+        }
+      ],
+      "projects": [
+        {
+          "name": "Clean tabular records",
+          "about": [
+            "clean",
+            "record"
+          ],
+          "skills": [
+            "pandas"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

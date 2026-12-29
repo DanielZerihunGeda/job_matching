@@ -1,0 +1,47 @@
+{
+  "aim": "The country comes from the home city, not from the job",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Hanna Worku",
+    "email": "hanna.worku@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Addis Ababa",
+    "country": "Ethiopia"
+  },
+  "roles": [
+    {
+      "title": "Data Analyst",
+      "organization": "Marigold Research",
+      "periods": [
+        {
+          "from": "2020-01",
+          "to": "2022-03",
+          "is_current": false,
+          "engagement_type": "part-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Prepare survey reports",
+          "about": [
+            "report",
+            "survey"
+          ],
+          "skills": [
+            "Tableau"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

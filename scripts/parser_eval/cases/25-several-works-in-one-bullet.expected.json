@@ -1,0 +1,72 @@
+{
+  "aim": "One bullet holds three pieces of work, with client details to leave out",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Elif Sandoval",
+    "email": "elif.sandoval@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Valencia",
+    "country": "Spain"
+  },
+  "roles": [
+    {
+      "title": "BI Engineer|Business Intelligence Engineer",
+      "organization": "Cobalt Freight",
+      "periods": [
+        {
+          "from": "2019-04",
+          "to": "2023-10",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build ETL pipelines",
+          "about": [
+            "etl",
+            "pipeline"
+          ],
+          "skills": [
+            "Apache Airflow|Airflow"
+          ]
+        },
+        {
+          "name": "Design KPI dashboards",
+          "about": [
+            "dashboard"
+          ],
+          "skills": [
+            "Power BI|Microsoft Power BI"
+          ]
+        },
+        {
+          "name": "Build administration portals",
+          "about": [
+            "portal",
+            "admin"
+          ],
+          "skills": [
+            "Django"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [
+    "Northwind",
+    "SkyLedger",
+    "airline",
+    "airlines",
+    "43"
+  ],
+  "languages": [],
+  "certifications": []
+}

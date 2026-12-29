@@ -1,0 +1,70 @@
+{
+  "aim": "Sr. and Jr. move from the title to the period",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Mirel Fontane",
+    "email": "mirel.fontane@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Lyon",
+    "country": "France"
+  },
+  "roles": [
+    {
+      "title": "Security Engineer",
+      "organization": "Basalt Networks",
+      "periods": [
+        {
+          "from": "2021-04",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": "senior"
+        }
+      ],
+      "projects": [
+        {
+          "name": "Run penetration tests",
+          "about": [
+            "penetration",
+            "security test"
+          ],
+          "skills": [
+            "Burp Suite"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Network Engineer",
+      "organization": "Tidewater Cable",
+      "periods": [
+        {
+          "from": "2018-01",
+          "to": "2021-03",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": "junior"
+        }
+      ],
+      "projects": [
+        {
+          "name": "Configure network routers",
+          "about": [
+            "router",
+            "network"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

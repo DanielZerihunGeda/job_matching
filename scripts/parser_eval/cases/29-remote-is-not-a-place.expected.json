@@ -1,0 +1,44 @@
+{
+  "aim": "The only places named are a time zone and an employer's office",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Greta Holloway",
+    "email": "greta.holloway@example.test",
+    "phone": null
+  },
+  "location": null,
+  "roles": [
+    {
+      "title": "DevOps Engineer",
+      "organization": "Saffron Cloudworks",
+      "periods": [
+        {
+          "from": "2021-02",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "contract",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Automate infrastructure provisioning",
+          "about": [
+            "infrastructure",
+            "provision"
+          ],
+          "skills": [
+            "Terraform"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

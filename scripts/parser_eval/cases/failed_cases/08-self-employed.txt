@@ -1,0 +1,11 @@
+CARMEN OYELARAN
+Lagos, Nigeria | carmen.oyelaran@example.test
+
+EXPERIENCE
+Frontend Developer (self-employed)
+May 2020 - Present
+Various clients. Built online shops with React.
+
+Frontend Developer, Palmgrove Media
+August 2018 - April 2020, full-time
+Developed accessible component libraries in TypeScript.

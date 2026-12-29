@@ -1,0 +1,24 @@
+CALEB WHITFIELD
+caleb.whitfield@example.test | +1 202 555 0126 | Vancouver, Canada
+
+EXPERIENCE
+Software Engineer, Heather Robotics, January 2022 - Present, full-time
+Designed a telemetry ingestion service in Rust.
+
+Software Engineer, Mulberry Maps, March 2019 - December 2021, full-time
+Implemented route planning algorithms in Go.
+
+Software Engineer, Sorrel Ticketing, June 2016 - February 2019, full-time
+Built seat reservation services in Scala.
+
+QA Engineer, Poplar Software, September 2014 - May 2016, contract
+Wrote load tests in JMeter.
+
+Support Engineer, Alder Networks, February 2012 - August 2014, full-time
+Resolved customer incidents.
+
+Web Developer, Bramble Studio, June 2011 - January 2012, part-time
+Created landing pages in HTML and CSS.
+
+SKILLS
+Rust, Go, Scala, JMeter, HTML, CSS, gRPC, Redis, RabbitMQ, Elasticsearch, Terraform, Ansible, Grafana, Prometheus, GraphQL, Bash, Git, Docker

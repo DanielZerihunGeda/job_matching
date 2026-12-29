@@ -1,0 +1,13 @@
+XIMENA ROLDAN
+Sevilla, España | ximena.roldan@example.test
+
+EXPERIENCIA
+Desarrolladora Backend, Olivar Digital
+Enero de 2020 - Actualidad, jornada completa
+Desarrollo de API REST en Node.js.
+
+HABILIDADES
+Node.js, MongoDB
+
+IDIOMAS
+Español (nativo), Inglés (B2)

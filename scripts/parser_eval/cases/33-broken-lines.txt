@@ -1,0 +1,15 @@
+JONAS  REYES
+jonas.reyes@example.test
+Cebu City , Philippines
+
+E X P E R I E N C E
+Machine Learn-
+ing Engineer , Coral Diagnostics
+August 2021 -
+Present
+ Trained image segmen-
+tation models in Tensor-
+Flow
+ Deployed model APIs with
+Fast-
+API

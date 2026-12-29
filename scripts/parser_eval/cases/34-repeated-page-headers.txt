@@ -1,0 +1,14 @@
+LINNEA OKORO
+linnea.okoro@example.test | Uppsala, Sweden
+
+EXPERIENCE
+Site Reliability Engineer, Granite Systems, January 2019 - Present
+Automated database failover with Ansible.
+
+Linnea Okoro - Curriculum Vitae - Page 1 of 2
+Linnea Okoro - Curriculum Vitae - Page 2 of 2
+
+Built alerting dashboards in Grafana.
+
+Support Technician, Birch Telecom, May 2016 - December 2018
+Repaired office printers.

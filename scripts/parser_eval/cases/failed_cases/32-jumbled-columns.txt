@@ -1,0 +1,9 @@
+IRIS VANCE
+CONTACT                       EXPERIENCE
+iris.vance@example.test       Data Engineer, Larch Utilities
+Turku, Finland                May 2020 - Present, full-time
+SKILLS                        Built streaming pipelines in Apache Kafka.
+Python                        Data Analyst, Moss Retail
+Snowflake                     March 2017 - April 2020, contract
+LANGUAGES                     Designed stock dashboards in Looker.
+Finnish - native

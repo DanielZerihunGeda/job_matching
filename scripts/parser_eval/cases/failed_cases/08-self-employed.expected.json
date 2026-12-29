@@ -1,0 +1,72 @@
+{
+  "aim": "Independent work has no employer",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Carmen Oyelaran",
+    "email": "carmen.oyelaran@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Lagos",
+    "country": "Nigeria"
+  },
+  "roles": [
+    {
+      "title": "Frontend Developer",
+      "organization": null,
+      "periods": [
+        {
+          "from": "2020-05",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "self-employed",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build e-commerce websites",
+          "about": [
+            "shop",
+            "commerce",
+            "store"
+          ],
+          "skills": [
+            "React"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Frontend Developer",
+      "organization": "Palmgrove Media",
+      "periods": [
+        {
+          "from": "2018-08",
+          "to": "2020-04",
+          "is_current": false,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Develop accessible component libraries",
+          "about": [
+            "component"
+          ],
+          "skills": [
+            "TypeScript"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

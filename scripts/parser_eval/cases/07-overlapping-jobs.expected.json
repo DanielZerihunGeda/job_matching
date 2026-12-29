@@ -1,0 +1,69 @@
+{
+  "aim": "The same title at two similar employers at the same time",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Leila Nakamura",
+    "email": "leila.nakamura@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Nairobi",
+    "country": "Kenya"
+  },
+  "roles": [
+    {
+      "title": "UX Designer",
+      "organization": "Nile Insurance",
+      "periods": [
+        {
+          "from": "2020-06",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "part-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Run usability studies",
+          "about": [
+            "usability",
+            "user research"
+          ],
+          "skills": []
+        }
+      ]
+    },
+    {
+      "title": "UX Designer",
+      "organization": "Nile Assurance",
+      "periods": [
+        {
+          "from": "2021-01",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "part-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Design onboarding flows",
+          "about": [
+            "onboarding"
+          ],
+          "skills": [
+            "Figma"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

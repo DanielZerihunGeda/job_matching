@@ -1,0 +1,7 @@
+SAMUEL OKAFOR
+Aspiring Machine Learning Engineer
+Abuja, Nigeria | samuel.okafor@example.test
+
+PROJECTS
+Bird call classifier: trained an audio classification model in TensorFlow.
+Contributor to an open source static site generator: wrote plugins in Rust.

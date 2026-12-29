@@ -1,0 +1,48 @@
+{
+  "aim": "A level in the summary is not the level of a past job",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Renata Osei",
+    "email": "renata.osei@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Accra",
+    "country": "Ghana"
+  },
+  "roles": [
+    {
+      "title": "Web Developer",
+      "organization": "Marigold Press",
+      "periods": [
+        {
+          "from": "2019-07",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build content web pages",
+          "about": [
+            "article",
+            "page",
+            "web"
+          ],
+          "skills": [
+            "Vue.js|Vue"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

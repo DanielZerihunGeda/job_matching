@@ -1,0 +1,12 @@
+BRUNO KASTELL
+bruno.kastell@example.test
+Berlin, Germany
+
+EXPERIENCE
+Kestrel Analytics
+Lead Data Engineer, January 2023 - Present
+Built batch pipelines in Apache Spark.
+Senior Data Engineer, July 2020 - December 2022
+Modelled the data warehouse with dbt.
+Junior Data Engineer, February 2018 - June 2020
+Migrated nightly reports to Airflow.

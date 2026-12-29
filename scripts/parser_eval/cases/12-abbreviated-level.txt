@@ -1,0 +1,9 @@
+MIREL FONTANE
+Lyon, France | mirel.fontane@example.test
+
+EXPERIENCE
+Sr. Security Engineer, Basalt Networks, April 2021 - Present
+Ran penetration tests with Burp Suite.
+
+Jr. Network Engineer, Tidewater Cable, January 2018 - March 2021
+Configured office routers.

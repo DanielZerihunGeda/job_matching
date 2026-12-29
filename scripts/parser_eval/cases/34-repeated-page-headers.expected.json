@@ -1,0 +1,80 @@
+{
+  "aim": "A page break and repeated header cut one job in two",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Linnea Okoro",
+    "email": "linnea.okoro@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Uppsala",
+    "country": "Sweden"
+  },
+  "roles": [
+    {
+      "title": "Site Reliability Engineer|SRE",
+      "organization": "Granite Systems",
+      "periods": [
+        {
+          "from": "2019-01",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Automate database failover",
+          "about": [
+            "failover"
+          ],
+          "skills": [
+            "Ansible"
+          ]
+        },
+        {
+          "name": "Build alerting dashboards",
+          "about": [
+            "alert",
+            "dashboard",
+            "monitor"
+          ],
+          "skills": [
+            "Grafana"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Support Technician",
+      "organization": "Birch Telecom",
+      "periods": [
+        {
+          "from": "2016-05",
+          "to": "2018-12",
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Repair office equipment",
+          "about": [
+            "repair",
+            "printer"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

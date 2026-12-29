@@ -1,0 +1,37 @@
+{
+  "aim": "Impossible dates are dropped, but the job is kept",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Ulla Mercer",
+    "email": "ulla.mercer@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Malmo|Malmö",
+    "country": "Sweden"
+  },
+  "roles": [
+    {
+      "title": "Product Manager",
+      "organization": "Aspen Learning",
+      "periods": [],
+      "projects": [
+        {
+          "name": "Plan product launches",
+          "about": [
+            "launch",
+            "subscription"
+          ],
+          "skills": []
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

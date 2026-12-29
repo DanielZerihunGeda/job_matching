@@ -1,0 +1,185 @@
+{
+  "aim": "Nothing dropped across six jobs and a long skill list",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Caleb Whitfield",
+    "email": "caleb.whitfield@example.test",
+    "phone": "+1 202 555 0126"
+  },
+  "location": {
+    "city": "Vancouver",
+    "country": "Canada"
+  },
+  "roles": [
+    {
+      "title": "Software Engineer",
+      "organization": "Heather Robotics",
+      "periods": [
+        {
+          "from": "2022-01",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Design telemetry ingestion services",
+          "about": [
+            "telemetry",
+            "ingest"
+          ],
+          "skills": [
+            "Rust"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Software Engineer",
+      "organization": "Mulberry Maps",
+      "periods": [
+        {
+          "from": "2019-03",
+          "to": "2021-12",
+          "is_current": false,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Implement route planning algorithms",
+          "about": [
+            "rout",
+            "path"
+          ],
+          "skills": [
+            "Go|Golang"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Software Engineer",
+      "organization": "Sorrel Ticketing",
+      "periods": [
+        {
+          "from": "2016-06",
+          "to": "2019-02",
+          "is_current": false,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build reservation services",
+          "about": [
+            "reservation",
+            "booking"
+          ],
+          "skills": [
+            "Scala"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "QA Engineer|Quality Assurance Engineer",
+      "organization": "Poplar Software",
+      "periods": [
+        {
+          "from": "2014-09",
+          "to": "2016-05",
+          "is_current": false,
+          "engagement_type": "contract",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Write load tests",
+          "about": [
+            "load",
+            "performance"
+          ],
+          "skills": [
+            "JMeter|Apache JMeter"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Support Engineer",
+      "organization": "Alder Networks",
+      "periods": [
+        {
+          "from": "2012-02",
+          "to": "2014-08",
+          "is_current": false,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Resolve customer incidents",
+          "about": [
+            "incident",
+            "customer",
+            "support"
+          ],
+          "skills": []
+        }
+      ]
+    },
+    {
+      "title": "Web Developer",
+      "organization": "Bramble Studio",
+      "periods": [
+        {
+          "from": "2011-06",
+          "to": "2012-01",
+          "is_current": false,
+          "engagement_type": "part-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Create landing pages",
+          "about": [
+            "landing",
+            "web"
+          ],
+          "skills": [
+            "HTML",
+            "CSS"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "gRPC",
+    "Redis",
+    "RabbitMQ",
+    "Elasticsearch",
+    "Terraform",
+    "Ansible",
+    "Grafana",
+    "Prometheus",
+    "GraphQL",
+    "Bash",
+    "Git",
+    "Docker"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

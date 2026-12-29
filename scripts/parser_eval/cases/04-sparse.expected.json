@@ -1,0 +1,18 @@
+{
+  "aim": "Almost nothing is stated, so almost nothing may be returned",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Yared Collins",
+    "email": "yared.collins@example.test",
+    "phone": null
+  },
+  "location": null,
+  "roles": [],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

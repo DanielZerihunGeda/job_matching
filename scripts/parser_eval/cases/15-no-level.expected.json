@@ -1,0 +1,47 @@
+{
+  "aim": "No level is stated, so none may be guessed from years of work",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Qasim Ellery",
+    "email": "qasim.ellery@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Lahore",
+    "country": "Pakistan"
+  },
+  "roles": [
+    {
+      "title": "Android Developer",
+      "organization": "Lantern Travel",
+      "periods": [
+        {
+          "from": "2012-03",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Maintain mobile booking apps",
+          "about": [
+            "booking",
+            "app"
+          ],
+          "skills": [
+            "Kotlin"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

@@ -1,0 +1,9 @@
+OMAR FITZGERALD
+Alexandria, Egypt | omar.fitzgerald@example.test
+
+SUMMARY
+Developer working in PHP. No experience with Azure yet. Hoping to learn Rust next year.
+
+EXPERIENCE
+Web Developer, Juniper Transit, April 2019 - Present
+Maintained reservation pages in Laravel. The mobile team, which I am not part of, used Flutter.

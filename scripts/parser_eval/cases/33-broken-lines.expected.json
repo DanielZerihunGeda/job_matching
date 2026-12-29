@@ -1,0 +1,58 @@
+{
+  "aim": "Hyphenated line breaks and odd bullet characters",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Jonas Reyes",
+    "email": "jonas.reyes@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Cebu City|Cebu",
+    "country": "Philippines"
+  },
+  "roles": [
+    {
+      "title": "Machine Learning Engineer|ML Engineer",
+      "organization": "Coral Diagnostics",
+      "periods": [
+        {
+          "from": "2021-08",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Train image segmentation models",
+          "about": [
+            "segment",
+            "image"
+          ],
+          "skills": [
+            "TensorFlow"
+          ]
+        },
+        {
+          "name": "Deploy model APIs",
+          "about": [
+            "deploy",
+            "api",
+            "serv"
+          ],
+          "skills": [
+            "FastAPI"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

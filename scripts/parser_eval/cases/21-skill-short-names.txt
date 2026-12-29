@@ -1,0 +1,9 @@
+MARTA DESTA
+Hawassa, Ethiopia | marta.desta@example.test
+
+EXPERIENCE
+Web Developer, Finch Education, October 2021 - Present
+Built course booking pages in JS.
+
+SKILLS
+JS, JavaScript, TS, K8s, Kubernetes, Postgres, PostgreSQL

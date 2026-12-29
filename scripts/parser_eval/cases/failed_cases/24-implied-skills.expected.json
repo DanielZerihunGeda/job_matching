@@ -1,0 +1,53 @@
+{
+  "aim": "A skill the work clearly implies is marked inferred, not stated",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Vera Lindholm",
+    "email": "vera.lindholm@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Tampere",
+    "country": "Finland"
+  },
+  "roles": [
+    {
+      "title": "Platform Engineer",
+      "organization": "Saffron Cloudworks",
+      "periods": [
+        {
+          "from": "2021-02",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Run containerised services",
+          "about": [
+            "container",
+            "cluster",
+            "kubernetes",
+            "orchestrat"
+          ],
+          "skills": [
+            "Helm"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "Amazon EKS|EKS|Amazon Elastic Kubernetes Service"
+  ],
+  "inferred_skills": [
+    "Kubernetes|K8s"
+  ],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

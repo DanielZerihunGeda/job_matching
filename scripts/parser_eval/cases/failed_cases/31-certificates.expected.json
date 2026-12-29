@@ -1,0 +1,59 @@
+{
+  "aim": "Same name from two issuers, no issuer, and one not yet earned",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Priya Solomon",
+    "email": "priya.solomon@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Bengaluru|Bangalore",
+    "country": "India"
+  },
+  "roles": [
+    {
+      "title": "Cloud Engineer",
+      "organization": "Tamarind Hosting",
+      "periods": [
+        {
+          "from": "2022-07",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Migrate virtual machines to the cloud",
+          "about": [
+            "migrat"
+          ],
+          "skills": [
+            "Azure|Microsoft Azure"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": [
+    {
+      "name": "AI Agents",
+      "issuer": "Hugging Face"
+    },
+    {
+      "name": "AI Agents",
+      "issuer": "DeepLearning.AI"
+    },
+    {
+      "name": "DevOps with Docker",
+      "issuer": null
+    }
+  ]
+}

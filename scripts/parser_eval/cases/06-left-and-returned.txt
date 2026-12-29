@@ -1,0 +1,12 @@
+KOFI LINDGREN
+Kumasi, Ghana | kofi.lindgren@example.test
+
+EXPERIENCE
+Backend Developer, Orchid Payments, March 2023 - Present
+Rebuilt the settlement service in Go.
+
+Backend Developer, Wren Insurance, May 2021 - February 2023
+Developed claims processing services in Java.
+
+Backend Developer, Orchid Payments, January 2018 - April 2021
+Integrated card payment gateways in Java.

@@ -1,0 +1,19 @@
+ADA TESSEMA
+Backend Developer
+ada.tessema@example.test | +251 900 555 101 | Addis Ababa, Ethiopia
+
+EXPERIENCE
+Backend Developer, Blue Heron Logistics
+March 2021 - Present | Full-time
+- Built REST APIs in Python and FastAPI.
+- Tuned slow PostgreSQL queries.
+
+SKILLS
+Python, FastAPI, PostgreSQL, Docker, Git
+
+LANGUAGES
+Amharic - native
+English - fluent
+
+CERTIFICATIONS
+Certified Kubernetes Administrator, Cloud Native Computing Foundation

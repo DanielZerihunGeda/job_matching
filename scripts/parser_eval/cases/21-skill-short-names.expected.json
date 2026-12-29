@@ -1,0 +1,51 @@
+{
+  "aim": "A short name and its full name are one skill",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Marta Desta",
+    "email": "marta.desta@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Hawassa",
+    "country": "Ethiopia"
+  },
+  "roles": [
+    {
+      "title": "Web Developer",
+      "organization": "Finch Education",
+      "periods": [
+        {
+          "from": "2021-10",
+          "to": null,
+          "is_current": true,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build booking web pages",
+          "about": [
+            "booking",
+            "web"
+          ],
+          "skills": [
+            "JavaScript|JS"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "TypeScript|TS",
+    "Kubernetes|K8s",
+    "PostgreSQL|Postgres"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

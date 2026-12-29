@@ -1,0 +1,46 @@
+{
+  "aim": "A job without dates still needs a period, or the role has no link to the person",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Tomas Vega",
+    "email": "tomas.vega@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Quito",
+    "country": "Ecuador"
+  },
+  "roles": [
+    {
+      "title": "Graphic Designer",
+      "organization": "Heron Print House",
+      "periods": [
+        {
+          "from": null,
+          "to": null,
+          "is_current": false,
+          "engagement_type": null,
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Design product packaging",
+          "about": [
+            "packag"
+          ],
+          "skills": [
+            "Adobe Illustrator|Illustrator"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [],
+  "certifications": []
+}

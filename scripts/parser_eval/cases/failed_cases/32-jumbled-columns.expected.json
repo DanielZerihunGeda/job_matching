@@ -1,0 +1,79 @@
+{
+  "aim": "Two columns were read across, mixing the sidebar into the job",
+  "outcome": "profile",
+  "candidate": {
+    "name": "Iris Vance",
+    "email": "iris.vance@example.test",
+    "phone": null
+  },
+  "location": {
+    "city": "Turku",
+    "country": "Finland"
+  },
+  "roles": [
+    {
+      "title": "Data Engineer",
+      "organization": "Larch Utilities",
+      "periods": [
+        {
+          "from": "2020-05",
+          "to": null,
+          "is_current": true,
+          "engagement_type": "full-time",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Build streaming pipelines",
+          "about": [
+            "stream",
+            "pipeline"
+          ],
+          "skills": [
+            "Apache Kafka|Kafka"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Data Analyst",
+      "organization": "Moss Retail",
+      "periods": [
+        {
+          "from": "2017-03",
+          "to": "2020-04",
+          "is_current": false,
+          "engagement_type": "contract",
+          "seniority": null
+        }
+      ],
+      "projects": [
+        {
+          "name": "Design dashboards",
+          "about": [
+            "dashboard"
+          ],
+          "skills": [
+            "Looker"
+          ]
+        }
+      ]
+    }
+  ],
+  "projects": [],
+  "skills": [
+    "Python",
+    "Snowflake"
+  ],
+  "inferred_skills": [],
+  "not_skills": [],
+  "not_in_projects": [],
+  "languages": [
+    {
+      "name": "Finnish",
+      "proficiency": "native"
+    }
+  ],
+  "certifications": []
+}

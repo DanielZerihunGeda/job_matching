@@ -1,0 +1,10 @@
+SOLVEIG ABARA
+Porto, Portugal | solveig.abara@example.test
+
+EDUCATION
+MSc Data Science, Lakeside University, 2021 - 2023
+Thesis: forecast crop yields from satellite images with PyTorch.
+
+EXPERIENCE
+Data Analyst, Copper Lane Market, October 2023 - Present
+Built sales dashboards in Tableau.
